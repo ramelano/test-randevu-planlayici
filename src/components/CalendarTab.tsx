@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { blockSlots, bookSlots, cancelBooking, clearSlot, updateSlotDetails } from '../lib/api'
 import {
   pairedSlotRole,
@@ -29,11 +29,14 @@ import {
 import {
   bookingTimes,
   buildOccupancy,
-  compatibleTestsForSlot,
+  eligibleTestLabel,
+  eligibleTestsForSlot,
+  eligibleTestsSummary,
   halfDaySlots,
   occupancyKey,
   pairedGroupSlots,
   slotsForPsychologist,
+  type EligibleSlotTest,
 } from '../lib/schedule'
 import type { PsychologistId, SlotRecord, StoredTestType, TestType } from '../lib/types'
 import { PSYCHOLOGIST_LABELS, PSYCHOLOGIST_SHORT } from '../lib/types'
@@ -84,11 +87,109 @@ function bookedSlotClass(record: SlotRecord): string {
   }
 }
 
+function tooltipAlignClass(dayIndex: number): string {
+  return dayIndex >= 3 ? 'right-0 left-auto' : 'left-0'
+}
+
 function NoteTooltip({ note }: { note: string }) {
   return (
     <span className="pointer-events-none absolute left-0 top-full z-50 mt-1 hidden max-w-xs whitespace-normal break-words rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs text-white shadow-lg group-hover:block group-focus-visible:block">
       {note}
     </span>
+  )
+}
+
+function EligibleTestsTooltip({
+  tests,
+  dayIndex,
+}: {
+  tests: EligibleSlotTest[]
+  dayIndex: number
+}) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const [above, setAbove] = useState(false)
+
+  useLayoutEffect(() => {
+    const tooltip = ref.current
+    const slot = tooltip?.parentElement
+    if (!tooltip || !slot) return
+    const tooltipEl = tooltip
+    const slotEl = slot
+
+    function place() {
+      const slotRect = slotEl.getBoundingClientRect()
+      const estimatedHeight = tooltipEl.offsetHeight || 52 + Math.max(tests.length, 1) * 24
+      const spaceBelow = window.innerHeight - slotRect.bottom
+      const spaceAbove = slotRect.top
+      setAbove(spaceBelow < estimatedHeight + 8 && spaceAbove > estimatedHeight + 8)
+    }
+
+    slotEl.addEventListener('mouseenter', place)
+    slotEl.addEventListener('focus', place)
+    window.addEventListener('scroll', place, true)
+    window.addEventListener('resize', place)
+    return () => {
+      slotEl.removeEventListener('mouseenter', place)
+      slotEl.removeEventListener('focus', place)
+      window.removeEventListener('scroll', place, true)
+      window.removeEventListener('resize', place)
+    }
+  }, [tests.length])
+
+  return (
+    <span
+      ref={ref}
+      role="tooltip"
+      className={`pointer-events-none absolute z-50 hidden w-56 max-w-[min(16rem,calc(100vw-2rem))] rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-left text-white shadow-lg ${
+        above ? 'bottom-full mb-1' : 'top-full mt-1'
+      } ${tooltipAlignClass(dayIndex)} [@media(hover:hover)_and_(pointer:fine)]:group-hover:block [@media(hover:hover)_and_(pointer:fine)]:group-focus-visible:block`}
+    >
+      <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-teal-200">
+        Verilebilecek testler
+      </span>
+      {tests.length === 0 ? (
+        <span className="block text-sm text-slate-200">Bu saatte verilebilecek test yok</span>
+      ) : (
+        <ul className="space-y-1">
+          {tests.map((item) => (
+            <li key={item.testType} className="flex items-center justify-between gap-3 text-sm">
+              <span>{item.testType}</span>
+              {item.slotCount > 1 ? (
+                <span className="rounded-full bg-slate-700 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-teal-100">
+                  {item.slotCount} slot
+                </span>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+    </span>
+  )
+}
+
+function EligibleTestsList({ tests }: { tests: EligibleSlotTest[] }) {
+  if (tests.length === 0) {
+    return <p className="mt-2 text-sm text-slate-500">Bu slota verilebilecek test yok.</p>
+  }
+
+  return (
+    <ul className="mt-2 space-y-1.5">
+      {tests.map((item) => (
+        <li
+          key={item.testType}
+          className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-sm font-medium text-emerald-950"
+        >
+          <span>{item.testType}</span>
+          {item.slotCount > 1 ? (
+            <span className="rounded-full bg-white px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-800">
+              {item.slotCount} slot
+            </span>
+          ) : (
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-emerald-700">1 slot</span>
+          )}
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -270,13 +371,13 @@ export function CalendarTab({
 
       <div className="space-y-6">
         {visible.map((id) => (
-          <section key={id} className="rounded-2xl border border-slate-200 bg-white p-4">
+          <section key={id} className="overflow-visible rounded-2xl border border-slate-200 bg-white p-4">
             <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
               <h3 className="font-medium text-slate-900">{PSYCHOLOGIST_LABELS[id]}</h3>
               <p className="text-xs text-slate-500">{formatTurkishWeekRange(weekStart)}</p>
             </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
-              {days.map((date) => {
+            <div className="grid grid-cols-1 gap-3 overflow-visible sm:grid-cols-5">
+              {days.map((date, dayIndex) => {
                 const daySlots = slotsForPsychologist(id, date)
                 const closedLabel = recurringClosedLabel(id, date)
                 const halfDayNote = recurringHalfDayNote(id, date)
@@ -305,6 +406,10 @@ export function CalendarTab({
                         {visibleSlots.map((time, slotIndex) => {
                           const record = occupancy.get(occupancyKey(id, date, time))
                           const note = slotNote(record)
+                          const eligible = !record
+                            ? eligibleTestsForSlot(occupancy, id, date, time)
+                            : []
+                          const freeSummary = !record ? eligibleTestsSummary(time, eligible) : undefined
                           const pairRole = pairedSlotRole(record, dayRecords)
                           const color = !record
                             ? 'slot-free'
@@ -317,6 +422,8 @@ export function CalendarTab({
                             <button
                               key={time}
                               type="button"
+                              title={freeSummary}
+                              aria-label={freeSummary}
                               onClick={() => {
                                 if (!record) openFree(id, date, time)
                                 else if (record.status === 'booked') openBooked(record)
@@ -345,6 +452,7 @@ export function CalendarTab({
                               {note ? (
                                 <span className="mt-0.5 block truncate text-[11px] font-normal opacity-80">{note}</span>
                               ) : null}
+                              {!record ? <EligibleTestsTooltip tests={eligible} dayIndex={dayIndex} /> : null}
                               {note ? <NoteTooltip note={note} /> : null}
                             </button>
                           )
@@ -368,55 +476,70 @@ export function CalendarTab({
                 <p className="mt-1 text-sm text-slate-600">
                   {PSYCHOLOGIST_LABELS[modal.psychologist]} · {formatTurkishShort(modal.date)} · {modal.time}
                 </p>
-                <label className="mt-3 block text-sm font-medium">
-                  Açıklama (isteğe bağlı)
-                  <input
-                    value={bookNote}
-                    maxLength={200}
-                    onChange={(event) => setBookNote(event.target.value)}
-                    placeholder="Açıklama ekleyin..."
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
-                  />
-                </label>
-                <p className="mt-3 text-sm font-medium">Verildi</p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {compatibleTestsForSlot(modal.psychologist, modal.date, modal.time).map((test) => (
-                    <button
-                      key={test}
-                      type="button"
-                      className="btn btn-primary px-3 py-1.5"
-                      onClick={async () => {
-                        const times = bookingTimes(modal.psychologist, modal.date, modal.time, test)
-                        if (!times) return
-                        const needed = times.filter(
-                          (slotTime) =>
-                            occupancy.get(occupancyKey(modal.psychologist, modal.date, slotTime)),
-                        )
-                        if (needed.length > 0) {
-                          setMessage('Eşleşen slotlardan biri dolu.')
-                          return
-                        }
-                        await runAction(
-                          () =>
-                            bookSlots({
-                              psychologist: modal.psychologist,
-                              date: modal.date,
-                              times,
-                              testType: test as TestType,
-                              note: bookNote,
-                            }),
-                          'Randevu verildi.',
-                          'Randevu kaydedilemedi.',
-                        )
-                      }}
-                    >
-                      {test}
-                    </button>
-                  ))}
-                </div>
-                {compatibleTestsForSlot(modal.psychologist, modal.date, modal.time).length === 0 ? (
-                  <p className="mt-2 text-sm text-slate-500">Bu slota uyumlu test yok.</p>
-                ) : null}
+                {(() => {
+                  const eligible = eligibleTestsForSlot(
+                    occupancy,
+                    modal.psychologist,
+                    modal.date,
+                    modal.time,
+                  )
+                  return (
+                    <>
+                      <p className="mt-3 text-sm font-medium">Verilebilecek testler</p>
+                      <EligibleTestsList tests={eligible} />
+                      <label className="mt-3 block text-sm font-medium">
+                        Açıklama (isteğe bağlı)
+                        <input
+                          value={bookNote}
+                          maxLength={200}
+                          onChange={(event) => setBookNote(event.target.value)}
+                          placeholder="Açıklama ekleyin..."
+                          className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+                        />
+                      </label>
+                      <p className="mt-3 text-sm font-medium">Verildi</p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {eligible.map((item) => (
+                          <button
+                            key={item.testType}
+                            type="button"
+                            className="btn btn-primary px-3 py-1.5"
+                            onClick={async () => {
+                              const times = bookingTimes(
+                                modal.psychologist,
+                                modal.date,
+                                modal.time,
+                                item.testType,
+                              )
+                              if (!times) return
+                              const needed = times.filter((slotTime) =>
+                                occupancy.get(occupancyKey(modal.psychologist, modal.date, slotTime)),
+                              )
+                              if (needed.length > 0) {
+                                setMessage('Eşleşen slotlardan biri dolu.')
+                                return
+                              }
+                              await runAction(
+                                () =>
+                                  bookSlots({
+                                    psychologist: modal.psychologist,
+                                    date: modal.date,
+                                    times,
+                                    testType: item.testType as TestType,
+                                    note: bookNote,
+                                  }),
+                                'Randevu verildi.',
+                                'Randevu kaydedilemedi.',
+                              )
+                            }}
+                          >
+                            {eligibleTestLabel(item)}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )
+                })()}
 
                 <p className="mt-4 text-sm font-medium">İzin / Kapalı Ekle</p>
                 <div className="mt-2 flex flex-wrap gap-2">
