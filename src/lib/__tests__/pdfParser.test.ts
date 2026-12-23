@@ -96,6 +96,91 @@ describe('Enlil PDF parser', () => {
     expect(row?.slot_time).toBe('08:30')
     expect(parseEnlilRow('PSİKOLOG MERYEM SUNAY', 'meryem')).toBeNull()
   })
+
+  it('keeps real patient rows booked when the note mentions leave', () => {
+    const row = parseEnlilRow(
+      '10.12.2026 0 10:00 10:30 MUAYENE 123456 ORNEK HASTA KADIN Otomasyon AGTE ORNEK HANIM İZİNLİ OLDUĞU İÇİN 10.12 DE',
+      'gulcin',
+    )
+    expect(row).toMatchObject({
+      slot_date: '2026-12-10',
+      slot_time: '10:00',
+      status: 'booked',
+      test_type: 'AGTE',
+      block_reason: null,
+    })
+  })
+
+  it('treats punctuation-only placeholder names as closed blocks', () => {
+    for (const placeholder of ['.', '..', '...', '.....']) {
+      const row = parseEnlilRow(
+        `18.01.2027 0 08:30 09:00 MUAYENE ${placeholder} Otomasyon`,
+        'gulcin',
+      )
+      expect(row).toMatchObject({ status: 'blocked', block_reason: 'KAPALI', test_type: null })
+    }
+  })
+
+  it('treats repeated-letter mash names as closed blocks', () => {
+    for (const mash of ['SSS', 'EEEE', 'HHHHHHHH']) {
+      const row = parseEnlilRow(`18.01.2027 0 08:30 09:00 MUAYENE ${mash} Otomasyon`, 'gulcin')
+      expect(row).toMatchObject({ status: 'blocked', block_reason: 'KAPALI', test_type: null })
+    }
+  })
+
+  it('treats short leave typos as leave blocks', () => {
+    expect(parseEnlilRow('18.01.2027 0 08:30 09:30 MUAYENE İZN', 'gulcin')).toMatchObject({
+      status: 'blocked',
+      block_reason: 'İZİN',
+    })
+    expect(parseEnlilRow('18.01.2027 0 08:30 09:30 MUAYENE İZİNN Otomasyon', 'gulcin')).toMatchObject({
+      status: 'blocked',
+      block_reason: 'İZİN',
+    })
+    expect(parseEnlilRow('18.01.2027 0 08:30 09:30 MUAYENE İZİN', 'gulcin')).toMatchObject({
+      status: 'blocked',
+      block_reason: 'İZİN',
+    })
+  })
+
+  it('treats closed and lesson placeholders as blocked rows', () => {
+    expect(parseEnlilRow('18.01.2027 0 09:00 09:30 MUAYENE KAPALI DD', 'gulcin')).toMatchObject({
+      status: 'blocked',
+      block_reason: 'KAPALI',
+    })
+    expect(parseEnlilRow('18.01.2027 0 09:00 09:30 MUAYENE KAPALIKK Otomasyon', 'gulcin')).toMatchObject({
+      status: 'blocked',
+      block_reason: 'KAPALI',
+    })
+    expect(parseEnlilRow('18.01.2027 0 09:00 09:30 MUAYENE DERS Otomasyon', 'gulcin')).toMatchObject({
+      status: 'blocked',
+      block_reason: 'DERS',
+    })
+  })
+
+  it('books walk-in patients that have a normal name and a test note', () => {
+    const row = parseEnlilRow(
+      '18.01.2027 0 11:00 11:30 MUAYENE ÖRNEK HASTA Otomasyon CPT DR ÖMER',
+      'gulcin',
+    )
+    expect(row).toMatchObject({
+      status: 'booked',
+      test_type: 'CPT',
+      block_reason: null,
+    })
+  })
+
+  it('treats interaction placeholders without file number or gender as blocked', () => {
+    const row = parseEnlilRow(
+      '18.01.2027 0 13:15 13:45 MUAYENE ETKİLEŞİM Otomasyon',
+      'gulcin',
+    )
+    expect(row).toMatchObject({
+      status: 'blocked',
+      block_reason: 'ETKİLEŞİM',
+      test_type: null,
+    })
+  })
 })
 
 describe('Enlil test classifier typos and fallbacks', () => {

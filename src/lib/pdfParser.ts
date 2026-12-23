@@ -84,11 +84,70 @@ export function groupTextItems(items: PdfTextItem[], tolerance = 3.5): string[] 
     .filter(Boolean)
 }
 
-function detectBlockReason(normalized: string): string | null {
-  if (/\bIZINN?\b/.test(normalized) || normalized.includes('IZIN')) return 'İZİN'
-  if (normalized.includes('KAPALI')) return 'KAPALI'
-  if (normalized.includes('ETKILESIM')) return 'ETKİLEŞİM'
-  if (normalized.includes('BEBEK')) return 'KAPALI'
+const FILE_NO_RE = /\b\d{5,}\b/
+const GENDER_RE = /\b(ERKEK|KADIN)\b/
+const ACTIVITY_MARKERS = ['DERS', 'TOPLANTI', 'KONGRE', 'EGITIM', 'SINAV', 'RAPOR'] as const
+
+function contentAfterSlot(normalized: string): string {
+  const muayeneMatch = /\bMUAYENE\b/.exec(normalized)
+  if (muayeneMatch && muayeneMatch.index !== undefined) {
+    return normalized.slice(muayeneMatch.index + muayeneMatch[0].length).trim()
+  }
+
+  const withoutDate = normalized.replace(/^\d{2}\.\d{2}\.\d{4}(?:\s+0)?\s*/, '').trim()
+  const times = [...withoutDate.matchAll(/\b\d{1,2}:\d{2}\b/g)]
+  if (times.length >= 2) {
+    const endTime = times[1]
+    return withoutDate.slice((endTime.index ?? 0) + endTime[0].length).trim()
+  }
+  if (times.length === 1) {
+    const startTime = times[0]
+    return withoutDate.slice((startTime.index ?? 0) + startTime[0].length).trim()
+  }
+  return withoutDate
+}
+
+function splitOnOtomasyon(content: string): { beforeOtomasyon: string; afterOtomasyon: string } {
+  const match = /\bOTOMASYON\b/.exec(content)
+  if (!match || match.index === undefined) {
+    return { beforeOtomasyon: content.trim(), afterOtomasyon: '' }
+  }
+  return {
+    beforeOtomasyon: content.slice(0, match.index).trim(),
+    afterOtomasyon: content.slice(match.index + match[0].length).trim(),
+  }
+}
+
+function isPlaceholderName(namePart: string): boolean {
+  const trimmed = namePart.trim()
+  if (!trimmed) return true
+  return !/[A-Z0-9]/.test(trimmed)
+}
+
+function isRepeatedLetterMash(namePart: string): boolean {
+  return /^([A-Z])\1{2,}$/.test(namePart.replace(/\s+/g, ''))
+}
+
+function hasLeaveMarker(text: string): boolean {
+  return text.includes('IZIN') || /\bIZINN?\b/.test(text) || /\bIZN\b/.test(text)
+}
+
+function hasClosedMarker(text: string): boolean {
+  return text.includes('KAPALI') || text.includes('BEBEK')
+}
+
+function hasActivityMarker(text: string): boolean {
+  return ACTIVITY_MARKERS.some((marker) => text.includes(marker))
+}
+
+function detectNonPatientBlockReason(namePart: string, notePart: string): string | null {
+  if (isPlaceholderName(namePart) || isRepeatedLetterMash(namePart)) return 'KAPALI'
+  if (hasLeaveMarker(namePart) || hasLeaveMarker(notePart)) return 'İZİN'
+  if (hasClosedMarker(namePart) || hasClosedMarker(notePart)) return 'KAPALI'
+  if (namePart.includes('ETKILESIM') || notePart.includes('ETKILESIM')) return 'ETKİLEŞİM'
+  if (hasActivityMarker(namePart) || (hasActivityMarker(notePart) && detectTestType(notePart) === null)) {
+    return namePart.includes('DERS') || notePart.includes('DERS') ? 'DERS' : 'KAPALI'
+  }
   return null
 }
 
@@ -177,9 +236,17 @@ export function parseEnlilRow(
   if (!slotTime) return null
 
   const normalized = normalizeTr(trimmed)
-  const blockReason = detectBlockReason(normalized)
+  const { beforeOtomasyon, afterOtomasyon } = splitOnOtomasyon(contentAfterSlot(normalized))
+  const hasFileNo = FILE_NO_RE.test(beforeOtomasyon)
+  const hasGender = GENDER_RE.test(beforeOtomasyon)
+  const isRealPatient = hasFileNo || hasGender
+  const namePart = beforeOtomasyon.trim()
+  const notePart = afterOtomasyon.trim()
+  const blockReason = isRealPatient ? null : detectNonPatientBlockReason(namePart, notePart)
   const status: SlotStatus = blockReason ? 'blocked' : 'booked'
-  const inferred = detectTestType(trimmed)
+  const inferred = isRealPatient
+    ? detectTestType(afterOtomasyon || beforeOtomasyon)
+    : detectTestType(notePart || namePart)
   const testType = status === 'blocked' ? null : inferred ?? defaultTestForSlot(psychologist, slotTime)
 
   return {
