@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest'
+import { countActiveTests } from '../fairness'
 import {
   assertNoPii,
   detectPsychologist,
   detectTestType,
   extractSlotNote,
   groupTextItems,
+  pairGroupIds,
   parseEnlilLines,
   parseEnlilRow,
 } from '../pdfParser'
+import type { ParsedPdf, SlotRecord } from '../types'
 
 const HEADER = 'PSİKOLOG GÜLÇİN NALTEKİN  Çocuk İzlem Polikliniği'
 
@@ -89,7 +92,7 @@ describe('Enlil PDF parser', () => {
     assertNoPii(parsed)
     for (const slot of parsed.slots) {
       expect(Object.keys(slot).sort()).toEqual(
-        ['block_reason', 'note', 'slot_date', 'slot_time', 'status', 'test_type'].sort(),
+        ['block_reason', 'group_id', 'note', 'slot_date', 'slot_time', 'status', 'test_type'].sort(),
       )
     }
   })
@@ -285,5 +288,169 @@ describe('Enlil test classifier typos and fallbacks', () => {
       expect(detectTestType(`${note} DR NOT`)).toBe('WISC-IV')
     }
     expect(detectTestType('WİSC-R + CPT DR NOT')).toBe('WISC-R')
+  })
+})
+
+function recordsFromParsed(parsed: ParsedPdf): SlotRecord[] {
+  return parsed.slots.map((slot) => ({
+    psychologist: parsed.psychologist,
+    slot_date: slot.slot_date,
+    slot_time: slot.slot_time,
+    status: slot.status,
+    test_type: slot.test_type,
+    group_id: slot.group_id,
+    block_reason: slot.block_reason,
+    note: slot.note,
+    source: 'pdf',
+  }))
+}
+
+describe('two-slot PDF pairing', () => {
+  it('auto-creates the next gulcin WISC-R slot and counts the pair as one test', () => {
+    const parsed = parseEnlilLines(
+      [fakeRow({ date: '04.01.2027', start: '08:30', end: '09:00', note: 'WISC-R DR NOT' })],
+      'gulcin',
+    )
+    expect(parsed.slots).toHaveLength(2)
+    expect(parsed.booked_count).toBe(2)
+    expect(parsed.slots[0]).toMatchObject({
+      slot_time: '08:30',
+      status: 'booked',
+      test_type: 'WISC-R',
+    })
+    expect(parsed.slots[1]).toMatchObject({
+      slot_date: '2027-01-04',
+      slot_time: '09:00',
+      status: 'booked',
+      test_type: 'WISC-R',
+      block_reason: null,
+      note: 'WISC-R DR NOT',
+    })
+    expect(parsed.slots[0]?.group_id).toBeTruthy()
+    expect(parsed.slots[0]?.group_id).toBe(parsed.slots[1]?.group_id)
+    expect(countActiveTests(recordsFromParsed(parsed), 'gulcin', '2026-12-23')).toBe(1)
+    assertNoPii(parsed)
+  })
+
+  it('auto-creates the next gulcin Stanford-Binet slot and counts the pair as one test', () => {
+    const parsed = parseEnlilLines(
+      [fakeRow({ date: '04.01.2027', start: '13:15', end: '13:45', note: 'STANFORD DR NOT' })],
+      'gulcin',
+    )
+    expect(parsed.slots.map((slot) => slot.slot_time)).toEqual(['13:15', '13:45'])
+    expect(parsed.booked_count).toBe(2)
+    expect(parsed.slots.every((slot) => slot.test_type === 'Stanford-Binet')).toBe(true)
+    expect(parsed.slots[0]?.group_id).toBe(parsed.slots[1]?.group_id)
+    expect(countActiveTests(recordsFromParsed(parsed), 'gulcin', '2026-12-23')).toBe(1)
+  })
+
+  it('links two consecutive gulcin Stanford-Binet rows without creating a third slot', () => {
+    const parsed = parseEnlilLines(
+      [
+        fakeRow({ date: '04.01.2027', start: '08:30', end: '09:00', note: 'STANFORD DR NOT' }),
+        fakeRow({ date: '04.01.2027', start: '09:00', end: '09:30', note: 'STANFORD DR NOT' }),
+      ],
+      'gulcin',
+    )
+    expect(parsed.slots.map((slot) => slot.slot_time)).toEqual(['08:30', '09:00'])
+    expect(parsed.booked_count).toBe(2)
+    expect(parsed.slots[0]?.group_id).toBeTruthy()
+    expect(parsed.slots[0]?.group_id).toBe(parsed.slots[1]?.group_id)
+    expect(countActiveTests(recordsFromParsed(parsed), 'gulcin', '2026-12-23')).toBe(1)
+  })
+
+  it('does not create an out-of-session slot for gulcin WISC-R at the last half-day time', () => {
+    const morning = parseEnlilLines(
+      [fakeRow({ date: '04.01.2027', start: '11:00', end: '11:30', note: 'WISC-R DR NOT' })],
+      'gulcin',
+    )
+    expect(morning.slots.map((slot) => slot.slot_time)).toEqual(['11:00'])
+    expect(morning.slots[0]?.group_id).toBeNull()
+    expect(morning.booked_count).toBe(1)
+
+    const afternoon = parseEnlilLines(
+      [fakeRow({ date: '04.01.2027', start: '15:45', end: '16:15', note: 'WISC-R DR NOT' })],
+      'gulcin',
+    )
+    expect(afternoon.slots.map((slot) => slot.slot_time)).toEqual(['15:45'])
+    expect(afternoon.slots[0]?.group_id).toBeNull()
+    expect(afternoon.booked_count).toBe(1)
+  })
+
+  it('does not overwrite the next gulcin slot when it is already CPT or blocked', () => {
+    const withCpt = parseEnlilLines(
+      [
+        fakeRow({ date: '04.01.2027', start: '08:30', end: '09:00', note: 'WISC-R DR NOT' }),
+        fakeRow({ date: '04.01.2027', start: '09:00', end: '09:30', note: 'CPT DR NOT' }),
+      ],
+      'gulcin',
+    )
+    expect(withCpt.slots).toHaveLength(2)
+    expect(withCpt.slots[0]).toMatchObject({ slot_time: '08:30', test_type: 'WISC-R', group_id: null })
+    expect(withCpt.slots[1]).toMatchObject({ slot_time: '09:00', test_type: 'CPT', group_id: null })
+
+    const withBlocked = parseEnlilLines(
+      [
+        fakeRow({ date: '04.01.2027', start: '10:00', end: '10:30', note: 'WISC-R DR NOT' }),
+        '04.01.2027 0 10:30 11:00 MUAYENE KAPALI Otomasyon',
+      ],
+      'gulcin',
+    )
+    expect(withBlocked.slots).toHaveLength(2)
+    expect(withBlocked.slots[0]).toMatchObject({
+      slot_time: '10:00',
+      status: 'booked',
+      test_type: 'WISC-R',
+      group_id: null,
+    })
+    expect(withBlocked.slots[1]).toMatchObject({
+      slot_time: '10:30',
+      status: 'blocked',
+      block_reason: 'KAPALI',
+      group_id: null,
+    })
+  })
+
+  it('links consecutive WISC-IV rows for meryem, kubra, and evrim as one test', () => {
+    for (const psychologist of ['meryem', 'kubra', 'evrim'] as const) {
+      const parsed = parseEnlilLines(
+        [
+          fakeRow({ date: '04.01.2027', start: '13:15', end: '14:15', note: 'WISC-IV DR NOT' }),
+          fakeRow({ date: '04.01.2027', start: '14:15', end: '15:15', note: 'WISC-IV DR NOT' }),
+        ],
+        psychologist,
+      )
+      expect(parsed.psychologist).toBe(psychologist)
+      expect(parsed.slots.map((slot) => slot.slot_time)).toEqual(['13:15', '14:15'])
+      expect(parsed.booked_count).toBe(2)
+      expect(parsed.slots[0]?.group_id).toBeTruthy()
+      expect(parsed.slots[0]?.group_id).toBe(parsed.slots[1]?.group_id)
+      expect(countActiveTests(recordsFromParsed(parsed), psychologist, '2026-12-23')).toBe(1)
+    }
+  })
+
+  it('auto-creates the missing WISC-IV partner slot when the PDF only has 13:15', () => {
+    const parsed = parseEnlilLines(
+      [fakeRow({ date: '04.01.2027', start: '13:15', end: '14:15', note: 'WISC4 DR NOT' })],
+      'meryem',
+    )
+    expect(parsed.slots.map((slot) => `${slot.slot_time}:${slot.test_type}`)).toEqual([
+      '13:15:WISC-IV',
+      '14:15:WISC-IV',
+    ])
+    expect(parsed.slots[0]?.group_id).toBe(parsed.slots[1]?.group_id)
+    expect(parsed.booked_count).toBe(2)
+    expect(countActiveTests(recordsFromParsed(parsed), 'meryem', '2026-12-23')).toBe(1)
+  })
+
+  it('keeps existing group ids when pairing is applied twice', () => {
+    const parsed = parseEnlilLines(
+      [fakeRow({ date: '04.01.2027', start: '08:30', end: '09:00', note: 'WISC-R DR NOT' })],
+      'gulcin',
+    )
+    const again = pairGroupIds(parsed.slots, 'gulcin')
+    expect(again).toHaveLength(2)
+    expect(again[0]?.group_id).toBe(parsed.slots[0]?.group_id)
+    expect(again[1]?.group_id).toBe(parsed.slots[1]?.group_id)
   })
 })

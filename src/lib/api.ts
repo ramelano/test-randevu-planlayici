@@ -192,7 +192,7 @@ export function buildPdfApplySlots(
       ),
   )
 
-  const paired = pairGroupIds(parsed.slots)
+  const paired = pairGroupIds(parsed.slots, parsed.psychologist)
   return [
     ...paired.map((slot) => ({
       psychologist: parsed.psychologist,
