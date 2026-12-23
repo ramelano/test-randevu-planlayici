@@ -285,6 +285,7 @@ describe('occupied slots', () => {
         test_type: 'WISC-R',
         group_id: null,
         block_reason: null,
+        note: null,
         source: 'manual',
       },
     ]

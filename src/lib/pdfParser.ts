@@ -218,6 +218,14 @@ function clipReason(reason: string): string {
   return reason.slice(0, 32)
 }
 
+export function extractSlotNote(line: string): string | null {
+  const match = /\bOtomasyon\b/i.exec(line)
+  if (!match || match.index === undefined) return null
+  const collapsed = line.slice(match.index + match[0].length).replace(/\s+/g, ' ').trim()
+  if (!collapsed) return null
+  return collapsed.slice(0, 200)
+}
+
 export function parseEnlilRow(
   line: string,
   psychologist: PsychologistId,
@@ -255,6 +263,7 @@ export function parseEnlilRow(
     status,
     test_type: testType,
     block_reason: blockReason ? clipReason(blockReason) : null,
+    note: extractSlotNote(trimmed),
   }
 }
 

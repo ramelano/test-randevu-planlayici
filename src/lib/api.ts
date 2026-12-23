@@ -5,6 +5,7 @@ import type {
   ParsedPdf,
   PsychologistId,
   SlotRecord,
+  StoredTestType,
   TestType,
   UploadRecord,
 } from './types'
@@ -17,14 +18,20 @@ export type PdfSlotInsert = {
   test_type: SlotRecord['test_type']
   group_id: string | null
   block_reason: string | null
+  note: string | null
   source: SlotRecord['source']
   updated_at: string
+}
+
+export function normalizeSlotNote(note: string | null | undefined): string | null {
+  const trimmed = (note ?? '').trim().slice(0, 200)
+  return trimmed ? trimmed : null
 }
 
 export async function fetchSlots(): Promise<SlotRecord[]> {
   const { data, error } = await supabase
     .from('trp_slots')
-    .select('id, psychologist, slot_date, slot_time, status, test_type, group_id, block_reason, source, updated_at')
+    .select('id, psychologist, slot_date, slot_time, status, test_type, group_id, block_reason, note, source, updated_at')
     .order('slot_date', { ascending: true })
   if (error) throw error
   return (data ?? []) as SlotRecord[]
@@ -44,11 +51,13 @@ export async function bookSlots(params: {
   date: string
   times: string[]
   testType: TestType
+  note?: string | null
 }): Promise<void> {
   if (params.testType === 'WISC-R + CPT') {
     throw new Error('WISC-R + CPT eşleşmesi ayrı kaydedilmelidir.')
   }
   const groupId = params.times.length > 1 ? crypto.randomUUID() : null
+  const note = normalizeSlotNote(params.note)
   const rows = params.times.map((time) => ({
     psychologist: params.psychologist,
     slot_date: params.date,
@@ -57,6 +66,7 @@ export async function bookSlots(params: {
     test_type: params.testType,
     group_id: groupId,
     block_reason: null,
+    note,
     source: 'manual' as const,
     updated_at: new Date().toISOString(),
   }))
@@ -116,6 +126,32 @@ export async function clearSlot(slot: SlotRecord): Promise<void> {
   await cancelBooking(slot)
 }
 
+export async function updateSlotDetails(
+  slot: SlotRecord,
+  updates: { note: string | null; testType?: StoredTestType | null; blockReason?: string | null },
+): Promise<void> {
+  const blockReason =
+    updates.blockReason !== undefined
+      ? updates.blockReason?.trim().slice(0, 32) || null
+      : slot.block_reason
+  const { error } = await supabase.from('trp_slots').upsert(
+    {
+      psychologist: slot.psychologist,
+      slot_date: slot.slot_date,
+      slot_time: slot.slot_time,
+      status: slot.status,
+      test_type: updates.testType !== undefined ? updates.testType : slot.test_type,
+      group_id: slot.group_id,
+      block_reason: blockReason,
+      note: normalizeSlotNote(updates.note),
+      source: slot.source,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'psychologist,slot_date,slot_time' },
+  )
+  if (error) throw error
+}
+
 export type ManualConflict = {
   slot_date: string
   slot_time: string
@@ -164,6 +200,7 @@ export function buildPdfApplySlots(
       test_type: slot.test_type,
       group_id: slot.group_id,
       block_reason: slot.block_reason,
+      note: slot.note ?? null,
       source: 'pdf' as const,
       updated_at: updatedAt,
     })),
@@ -175,6 +212,7 @@ export function buildPdfApplySlots(
       test_type: slot.test_type,
       group_id: slot.group_id,
       block_reason: slot.block_reason,
+      note: slot.note ?? null,
       source: 'manual' as const,
       updated_at: updatedAt,
     })),

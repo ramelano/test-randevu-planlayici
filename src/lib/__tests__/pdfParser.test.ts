@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
+  assertNoPii,
   detectPsychologist,
   detectTestType,
+  extractSlotNote,
   groupTextItems,
   parseEnlilLines,
   parseEnlilRow,
@@ -84,9 +86,10 @@ describe('Enlil PDF parser', () => {
 
     const json = JSON.stringify(parsed)
     expect(json).not.toMatch(/ANONIM|KAYIT|DN-0001|hasta|patient|cinsiyet|gender|dosya/i)
+    assertNoPii(parsed)
     for (const slot of parsed.slots) {
       expect(Object.keys(slot).sort()).toEqual(
-        ['block_reason', 'slot_date', 'slot_time', 'status', 'test_type'].sort(),
+        ['block_reason', 'note', 'slot_date', 'slot_time', 'status', 'test_type'].sort(),
       )
     }
   })
@@ -180,6 +183,51 @@ describe('Enlil PDF parser', () => {
       block_reason: 'ETKİLEŞİM',
       test_type: null,
     })
+  })
+})
+
+describe('Enlil slot note extraction', () => {
+  it('keeps original-case Turkish description text after Otomasyon', () => {
+    const row = parseEnlilRow(
+      fakeRow({ note: 'Çocuk görüşmesi, öğleden sonra kontrol' }),
+      'gulcin',
+    )
+    expect(row?.note).toBe('Çocuk görüşmesi, öğleden sonra kontrol')
+    expect(extractSlotNote('04.01.2027 08:30 OTOMASYON İZİNLİ OLDUĞU İÇİN')).toBe(
+      'İZİNLİ OLDUĞU İÇİN',
+    )
+  })
+
+  it('returns null when the description after Otomasyon is empty', () => {
+    expect(parseEnlilRow(fakeRow({ note: '' }), 'gulcin')?.note).toBeNull()
+    expect(parseEnlilRow(fakeRow({ note: '   ' }), 'gulcin')?.note).toBeNull()
+    expect(extractSlotNote('04.01.2027 08:30 MUAYENE KAPALI')).toBeNull()
+  })
+
+  it('collapses whitespace and clips notes to 200 characters', () => {
+    const row = parseEnlilRow(fakeRow({ note: 'WISC-R    DR     NOT' }), 'gulcin')
+    expect(row?.note).toBe('WISC-R DR NOT')
+
+    const longNote = `Açıklama ${'ğüşıöç '.repeat(40)}son`
+    const clipped = parseEnlilRow(fakeRow({ note: longNote }), 'gulcin')?.note
+    expect(clipped).toHaveLength(200)
+    expect(clipped?.startsWith('Açıklama')).toBe(true)
+    expect(clipped).toBe(longNote.replace(/\s+/g, ' ').trim().slice(0, 200))
+  })
+
+  it('excludes patient columns that appear before Otomasyon', () => {
+    const row = parseEnlilRow(
+      fakeRow({
+        fileNo: 'DN-0001',
+        patient: 'ANONIM KAYIT',
+        gender: 'K',
+        note: 'AGTE kontrol notu',
+      }),
+      'gulcin',
+    )
+    expect(row?.note).toBe('AGTE kontrol notu')
+    expect(row?.note).not.toMatch(/ANONIM|KAYIT|DN-0001/i)
+    assertNoPii(row)
   })
 })
 

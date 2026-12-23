@@ -25,6 +25,7 @@ const parsed: ParsedPdf = {
       status: 'booked',
       test_type: 'WISC-R',
       block_reason: null,
+      note: null,
     },
     {
       slot_date: '2027-01-05',
@@ -32,6 +33,7 @@ const parsed: ParsedPdf = {
       status: 'blocked',
       test_type: null,
       block_reason: 'İZİN',
+      note: null,
     },
   ],
 }
@@ -44,6 +46,7 @@ const manualKept: SlotRecord = {
   test_type: 'AGTE',
   group_id: null,
   block_reason: null,
+  note: null,
   source: 'manual',
 }
 
@@ -68,6 +71,7 @@ describe('PDF apply and slot delete RPCs', () => {
       slot_time: '10:00',
       source: 'manual',
       test_type: 'AGTE',
+      note: null,
     })
   })
 
@@ -111,6 +115,7 @@ describe('PDF apply and slot delete RPCs', () => {
       test_type: 'WISC-R',
       group_id: '11111111-1111-1111-1111-111111111111',
       block_reason: null,
+      note: null,
       source: 'manual',
     })
     expect(rpc).toHaveBeenCalledWith('trp_delete_slot', {
@@ -130,6 +135,7 @@ describe('PDF apply and slot delete RPCs', () => {
       test_type: null,
       group_id: null,
       block_reason: 'KAPALI',
+      note: null,
       source: 'pdf',
     })
     expect(rpc).toHaveBeenCalledWith('trp_delete_slot', {

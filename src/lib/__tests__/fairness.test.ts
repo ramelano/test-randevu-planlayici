@@ -17,6 +17,7 @@ function booked(
     test_type: 'WISC-R',
     group_id: null,
     block_reason: null,
+    note: null,
     source: 'manual',
     ...extra,
   }
@@ -45,6 +46,7 @@ describe('fairness load', () => {
         test_type: null,
         group_id: null,
         block_reason: 'İZİN',
+        note: null,
         source: 'pdf',
       },
       {
@@ -55,6 +57,7 @@ describe('fairness load', () => {
         test_type: null,
         group_id: null,
         block_reason: 'KAPALI',
+        note: null,
         source: 'manual',
       },
     ]

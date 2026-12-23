@@ -2,13 +2,44 @@ import { useState, type DragEvent } from 'react'
 import { applyParsedPdf, findManualConflicts } from '../lib/api'
 import { formatTurkishShort } from '../lib/dates'
 import { formatErrorMessage } from '../lib/errors'
-import type { ParsedPdf, SlotRecord } from '../lib/types'
-import { PSYCHOLOGIST_LABELS } from '../lib/types'
+import type { ParsedPdf, PsychologistId, SlotRecord } from '../lib/types'
+import { PSYCHOLOGIST_LABELS, PSYCHOLOGISTS } from '../lib/types'
 
 type Preview = {
   fileName: string
   parsed: ParsedPdf
   conflicts: { slot_date: string; slot_time: string }[]
+}
+
+type CardState = {
+  busy: boolean
+  error: string
+  preview: Preview | null
+  mode: 'pdf' | 'keep-manual' | undefined
+  saved: boolean
+  mismatch: PsychologistId | null
+}
+
+const EMPTY_CARD: CardState = {
+  busy: false,
+  error: '',
+  preview: null,
+  mode: undefined,
+  saved: false,
+  mismatch: null,
+}
+
+function emptyCards(): Record<PsychologistId, CardState> {
+  return {
+    gulcin: { ...EMPTY_CARD },
+    meryem: { ...EMPTY_CARD },
+    kubra: { ...EMPTY_CARD },
+    evrim: { ...EMPTY_CARD },
+  }
+}
+
+function firstPdf(fileList: FileList | File[]): File | null {
+  return [...fileList].find((file) => file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) ?? null
 }
 
 export function PdfTab({
@@ -18,137 +49,181 @@ export function PdfTab({
   slots: SlotRecord[]
   onChanged: () => Promise<void>
 }) {
-  const [previews, setPreviews] = useState<Preview[]>([])
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [modeByIndex, setModeByIndex] = useState<Record<number, 'pdf' | 'keep-manual'>>({})
+  const [cards, setCards] = useState<Record<PsychologistId, CardState>>(emptyCards)
 
-  async function handleFiles(fileList: FileList | File[]) {
-    const files = [...fileList].filter((file) => file.type === 'application/pdf' || file.name.endsWith('.pdf'))
-    if (files.length < 1 || files.length > 4) {
-      setError('1 ile 4 arasında PDF seçin.')
+  function patchCard(psychologist: PsychologistId, patch: Partial<CardState>) {
+    setCards((current) => ({
+      ...current,
+      [psychologist]: { ...current[psychologist], ...patch },
+    }))
+  }
+
+  async function handleFile(psychologist: PsychologistId, fileList: FileList | File[]) {
+    const file = firstPdf(fileList)
+    if (!file) {
+      patchCard(psychologist, { error: 'PDF dosyası seçin.', preview: null, saved: false, mismatch: null })
       return
     }
-    setBusy(true)
-    setError('')
+
+    patchCard(psychologist, {
+      busy: true,
+      error: '',
+      preview: null,
+      mode: undefined,
+      saved: false,
+      mismatch: null,
+    })
+
     try {
       const { parsePdfFile } = await import('../lib/pdfExtract')
-      const next: Preview[] = []
-      for (const file of files) {
-        const parsed = await parsePdfFile(file)
-        next.push({
+      const parsed = await parsePdfFile(file, psychologist)
+      const mismatch = parsed.psychologist !== psychologist ? parsed.psychologist : null
+      patchCard(psychologist, {
+        busy: false,
+        preview: {
           fileName: file.name,
           parsed,
           conflicts: findManualConflicts(slots, parsed),
-        })
-      }
-      setPreviews(next)
-      setModeByIndex({})
+        },
+        mismatch,
+        error: mismatch
+          ? `Bu PDF ${PSYCHOLOGIST_LABELS[mismatch]} adına görünüyor; yine de bu kutudan kaydetmek istemiyorsanız ilgili psikoloğun kutusuna yükleyin.`
+          : '',
+      })
     } catch (caught) {
-      setError(formatErrorMessage(caught, 'PDF okunamadı.'))
-    } finally {
-      setBusy(false)
+      patchCard(psychologist, {
+        busy: false,
+        preview: null,
+        mismatch: null,
+        error: formatErrorMessage(caught, 'PDF okunamadı.'),
+      })
     }
   }
 
-  function onDrop(event: DragEvent<HTMLLabelElement>) {
+  function onDrop(psychologist: PsychologistId, event: DragEvent<HTMLLabelElement>) {
     event.preventDefault()
-    void handleFiles(event.dataTransfer.files)
+    void handleFile(psychologist, event.dataTransfer.files)
   }
 
-  async function confirm(index: number) {
-    const preview = previews[index]
-    const mode = preview.conflicts.length > 0 ? modeByIndex[index] : 'pdf'
-    if (!mode) {
-      setError('Elle işaretli slotlar için birleştirme seçeneğini seçin.')
+  async function confirm(psychologist: PsychologistId) {
+    const card = cards[psychologist]
+    const preview = card.preview
+    if (!preview) return
+    if (card.mismatch) {
+      patchCard(psychologist, {
+        error: `Bu PDF ${PSYCHOLOGIST_LABELS[card.mismatch]} adına görünüyor; yine de bu kutudan kaydetmek istemiyorsanız ilgili psikoloğun kutusuna yükleyin.`,
+      })
       return
     }
-    setBusy(true)
-    setError('')
+    const mode = preview.conflicts.length > 0 ? card.mode : 'pdf'
+    if (!mode) {
+      patchCard(psychologist, { error: 'Elle işaretli slotlar için birleştirme seçeneğini seçin.' })
+      return
+    }
+    patchCard(psychologist, { busy: true, error: '' })
     try {
       await applyParsedPdf(preview.parsed, slots, mode)
       await onChanged()
-      setPreviews((current) => current.filter((_, itemIndex) => itemIndex !== index))
+      patchCard(psychologist, {
+        busy: false,
+        preview: null,
+        mode: undefined,
+        mismatch: null,
+        saved: true,
+        error: '',
+      })
     } catch (caught) {
-      setError(formatErrorMessage(caught, 'PDF kaydedilemedi.'))
-    } finally {
-      setBusy(false)
+      patchCard(psychologist, {
+        busy: false,
+        error: formatErrorMessage(caught, 'PDF kaydedilemedi.'),
+      })
     }
   }
 
   return (
-    <div className="space-y-4">
-      <label
-        onDragOver={(event) => event.preventDefault()}
-        onDrop={onDrop}
-        className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-teal-300 bg-white px-6 py-12 text-center"
-      >
-        <p className="font-medium">Enlil PDF dosyalarını sürükleyin veya seçin</p>
-        <p className="mt-1 text-sm text-slate-500">1–4 PDF · ayrıştırma yalnızca tarayıcıda yapılır</p>
-        <input
-          type="file"
-          accept="application/pdf"
-          multiple
-          className="hidden"
-          onChange={(event) => {
-            if (event.target.files) void handleFiles(event.target.files)
-          }}
-        />
-      </label>
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      {PSYCHOLOGISTS.map((psychologist) => {
+        const card = cards[psychologist]
+        const preview = card.preview
+        return (
+          <article key={psychologist} className="rounded-2xl border border-slate-200 bg-white p-4">
+            <h3 className="font-medium">{PSYCHOLOGIST_LABELS[psychologist]}</h3>
+            <label
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={(event) => onDrop(psychologist, event)}
+              className="mt-3 flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-teal-300 bg-slate-50 px-4 py-8 text-center"
+            >
+              <p className="text-sm font-medium">Enlil PDF dosyasını sürükleyin veya seçin</p>
+              <p className="mt-1 text-xs text-slate-500">Ayrıştırma yalnızca tarayıcıda yapılır</p>
+              <input
+                type="file"
+                accept="application/pdf,.pdf"
+                className="hidden"
+                onChange={(event) => {
+                  if (event.target.files) void handleFile(psychologist, event.target.files)
+                  event.target.value = ''
+                }}
+              />
+            </label>
 
-      {busy ? <p className="text-sm text-slate-600">İşleniyor…</p> : null}
-      {error ? <p className="text-sm text-rose-700">{error}</p> : null}
+            {card.busy ? <p className="mt-3 text-sm text-slate-600">İşleniyor…</p> : null}
+            {card.error ? <p className="mt-3 text-sm text-rose-700">{card.error}</p> : null}
+            {card.saved ? (
+              <p className="mt-3 rounded-xl bg-teal-50 p-3 text-sm text-teal-900">PDF kaydedildi.</p>
+            ) : null}
 
-      {previews.map((preview, index) => (
-        <article key={`${preview.fileName}-${index}`} className="rounded-2xl border border-slate-200 bg-white p-4">
-          <h3 className="font-medium">{preview.fileName}</h3>
-          <p className="mt-1 text-sm text-slate-700">{PSYCHOLOGIST_LABELS[preview.parsed.psychologist]}</p>
-          <p className="text-sm text-slate-600">
-            {formatTurkishShort(preview.parsed.date_from)} – {formatTurkishShort(preview.parsed.date_to)}
-          </p>
-          <p className="text-sm text-slate-600">
-            Dolu: {preview.parsed.booked_count} · Kapalı: {preview.parsed.blocked_count}
-          </p>
+            {preview ? (
+              <div className="mt-3">
+                <p className="text-sm font-medium text-slate-800">{preview.fileName}</p>
+                <p className="text-sm text-slate-600">
+                  {formatTurkishShort(preview.parsed.date_from)} – {formatTurkishShort(preview.parsed.date_to)}
+                </p>
+                <p className="text-sm text-slate-600">
+                  Dolu: {preview.parsed.booked_count} · Kapalı: {preview.parsed.blocked_count}
+                </p>
 
-          {preview.conflicts.length > 0 ? (
-            <div className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
-              <p>
-                PDF’te boş görünen {preview.conflicts.length} elle işaretli slot var:{' '}
-                {preview.conflicts
-                  .map((item) => `${formatTurkishShort(item.slot_date)} ${item.slot_time}`)
-                  .join(', ')}
-              </p>
-              <div className="mt-2 flex flex-col gap-2">
+                {preview.conflicts.length > 0 ? (
+                  <div className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-950">
+                    <p>
+                      PDF’te boş görünen {preview.conflicts.length} elle işaretli slot var:{' '}
+                      {preview.conflicts
+                        .map((item) => `${formatTurkishShort(item.slot_date)} ${item.slot_time}`)
+                        .join(', ')}
+                    </p>
+                    <div className="mt-2 flex flex-col gap-2">
+                      <button
+                        type="button"
+                        className={`rounded-lg px-3 py-2 text-left ${card.mode === 'pdf' ? 'bg-amber-700 text-white' : 'bg-white'}`}
+                        onClick={() => patchCard(psychologist, { mode: 'pdf' })}
+                      >
+                        PDF’i esas al (elle işaretlileri temizle)
+                      </button>
+                      <button
+                        type="button"
+                        className={`rounded-lg px-3 py-2 text-left ${
+                          card.mode === 'keep-manual' ? 'bg-amber-700 text-white' : 'bg-white'
+                        }`}
+                        onClick={() => patchCard(psychologist, { mode: 'keep-manual' })}
+                      >
+                        PDF’i uygula, elle işaretlileri koru
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+
                 <button
                   type="button"
-                  className={`rounded-lg px-3 py-2 text-left ${modeByIndex[index] === 'pdf' ? 'bg-amber-700 text-white' : 'bg-white'}`}
-                  onClick={() => setModeByIndex((current) => ({ ...current, [index]: 'pdf' }))}
+                  disabled={card.busy || Boolean(card.mismatch)}
+                  onClick={() => void confirm(psychologist)}
+                  className="mt-3 rounded-lg bg-teal-700 px-4 py-2 text-sm text-white disabled:cursor-not-allowed disabled:bg-slate-300"
                 >
-                  PDF’i esas al (elle işaretlileri temizle)
-                </button>
-                <button
-                  type="button"
-                  className={`rounded-lg px-3 py-2 text-left ${
-                    modeByIndex[index] === 'keep-manual' ? 'bg-amber-700 text-white' : 'bg-white'
-                  }`}
-                  onClick={() => setModeByIndex((current) => ({ ...current, [index]: 'keep-manual' }))}
-                >
-                  PDF’i uygula, elle işaretlileri koru
+                  Onayla ve kaydet
                 </button>
               </div>
-            </div>
-          ) : null}
-
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void confirm(index)}
-            className="mt-3 rounded-lg bg-teal-700 px-4 py-2 text-sm text-white"
-          >
-            Onayla ve kaydet
-          </button>
-        </article>
-      ))}
+            ) : null}
+          </article>
+        )
+      })}
     </div>
   )
 }
