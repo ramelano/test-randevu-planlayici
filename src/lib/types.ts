@@ -8,6 +8,9 @@ export const TEST_TYPES = [...SLOT_TEST_TYPES, 'WISC-R + CPT'] as const
 export type TestType = (typeof TEST_TYPES)[number]
 export type StoredTestType = SlotTestType | 'OTHER'
 
+export const DOCTOR_RULES = ['assistant', 'omer_necati', 'fatma_hursit'] as const
+export type DoctorRule = (typeof DOCTOR_RULES)[number]
+
 export const COMBO_TEST_TYPE = 'WISC-R + CPT' as const
 export type ComboTestType = typeof COMBO_TEST_TYPE
 
@@ -84,7 +87,7 @@ export type RankedBooking = CandidateBooking & {
 export type SearchOptions = {
   testType: TestType
   startDate: string
-  facultyPatient: boolean
+  doctorRule: DoctorRule
   psychologistFilter: PsychologistId | 'all'
   today: string
   horizonDays?: number

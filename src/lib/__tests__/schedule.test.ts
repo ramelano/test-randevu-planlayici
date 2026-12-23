@@ -4,6 +4,7 @@ import { facultyWiscIvBlocked, findCandidates, rankBookings } from '../recommend
 import {
   bookingTimes,
   eligiblePsychologists,
+  facultyAllows,
   slotCompatible,
   slotsForPsychologist,
 } from '../schedule'
@@ -96,7 +97,7 @@ describe('+10 day minimum and custom dates', () => {
     const found = findCandidates([], {
       testType: 'AGTE',
       startDate: '2027-01-07',
-      facultyPatient: false,
+      doctorRule: 'assistant',
       psychologistFilter: 'meryem',
       today: TODAY,
       horizonDays: 3,
@@ -106,32 +107,170 @@ describe('+10 day minimum and custom dates', () => {
   })
 })
 
-describe('faculty patient toggle', () => {
-  it('excludes Fridays and afternoon slots', () => {
+describe('doctor scheduling rules', () => {
+  it('allows assistant patients on Friday and in the afternoon', () => {
+    expect(facultyAllows('2027-01-08', ['13:15'], 'assistant')).toBe(true)
+    expect(facultyAllows('2027-01-04', ['13:15', '14:15'], 'assistant')).toBe(true)
+
     const found = findCandidates([], {
       testType: 'WISC-R',
       startDate: '2027-01-04',
-      facultyPatient: true,
+      doctorRule: 'assistant',
+      psychologistFilter: 'meryem',
+      today: TODAY,
+      horizonDays: 7,
+    })
+    expect(found.some((item) => item.date === '2027-01-08')).toBe(true)
+    expect(found.some((item) => item.times.includes('13:15'))).toBe(true)
+    expect(found.some((item) => item.times.includes('08:30'))).toBe(true)
+  })
+
+  it('closes Friday and afternoon slots for Dr. Ömer / Dr. Necati', () => {
+    expect(facultyAllows('2027-01-08', ['08:30'], 'omer_necati')).toBe(false)
+    expect(facultyAllows('2027-01-04', ['13:15'], 'omer_necati')).toBe(false)
+    expect(facultyAllows('2027-01-04', ['08:30'], 'omer_necati')).toBe(true)
+
+    const found = findCandidates([], {
+      testType: 'WISC-R',
+      startDate: '2027-01-04',
+      doctorRule: 'omer_necati',
       psychologistFilter: 'meryem',
       today: TODAY,
       horizonDays: 7,
     })
     expect(found.every((item) => item.date !== '2027-01-08')).toBe(true)
     expect(found.every((item) => item.times.every((time) => time < '13:00'))).toBe(true)
-    expect(found.some((item) => item.times.includes('08:30'))).toBe(true)
+    expect(found.some((item) => item.date === '2027-01-04' && item.times.includes('08:30'))).toBe(true)
+    expect(found.some((item) => item.date === '2027-01-07' && item.times.includes('10:00'))).toBe(true)
   })
 
-  it('explains that WISC-IV cannot run when the faculty toggle is on', () => {
-    expect(facultyWiscIvBlocked('WISC-IV', true)).toBe(true)
+  it('closes only Friday for Dr. Fatma / Dr. Hurşit and keeps weekday afternoons open', () => {
+    expect(facultyAllows('2027-01-08', ['08:30'], 'fatma_hursit')).toBe(false)
+    expect(facultyAllows('2027-01-08', ['13:15'], 'fatma_hursit')).toBe(false)
+    expect(facultyAllows('2027-01-04', ['13:15'], 'fatma_hursit')).toBe(true)
+    expect(facultyAllows('2027-01-07', ['14:15'], 'fatma_hursit')).toBe(true)
+
     const found = findCandidates([], {
+      testType: 'WISC-R',
+      startDate: '2027-01-04',
+      doctorRule: 'fatma_hursit',
+      psychologistFilter: 'meryem',
+      today: TODAY,
+      horizonDays: 7,
+    })
+    expect(found.every((item) => item.date !== '2027-01-08')).toBe(true)
+    expect(found.some((item) => item.date === '2027-01-04' && item.times.includes('08:30'))).toBe(true)
+    expect(found.some((item) => item.date === '2027-01-04' && item.times.includes('13:15'))).toBe(true)
+    expect(found.some((item) => item.date === '2027-01-07' && item.times.includes('14:15'))).toBe(true)
+  })
+
+  it('keeps AGTE, CPT, and Stanford-Binet aligned with each doctor rule', () => {
+    const assistantAgte = findCandidates([], {
+      testType: 'AGTE',
+      startDate: '2027-01-08',
+      doctorRule: 'assistant',
+      psychologistFilter: 'meryem',
+      today: TODAY,
+      horizonDays: 0,
+    })
+    expect(assistantAgte.some((item) => item.times.includes('15:15'))).toBe(true)
+
+    const omerAgte = findCandidates([], {
+      testType: 'AGTE',
+      startDate: '2027-01-07',
+      doctorRule: 'omer_necati',
+      psychologistFilter: 'meryem',
+      today: TODAY,
+      horizonDays: 1,
+    })
+    expect(omerAgte.every((item) => item.date !== '2027-01-08')).toBe(true)
+    expect(omerAgte.every((item) => item.times.every((time) => time < '13:00'))).toBe(true)
+    expect(omerAgte.some((item) => item.times.includes('09:30'))).toBe(true)
+
+    const fatmaAgte = findCandidates([], {
+      testType: 'AGTE',
+      startDate: '2027-01-07',
+      doctorRule: 'fatma_hursit',
+      psychologistFilter: 'meryem',
+      today: TODAY,
+      horizonDays: 1,
+    })
+    expect(fatmaAgte.every((item) => item.date !== '2027-01-08')).toBe(true)
+    expect(fatmaAgte.some((item) => item.date === '2027-01-07' && item.times.includes('15:15'))).toBe(true)
+
+    const omerTuesdayCpt = findCandidates([], {
+      testType: 'CPT',
+      startDate: '2027-01-05',
+      doctorRule: 'omer_necati',
+      psychologistFilter: 'gulcin',
+      today: TODAY,
+      horizonDays: 0,
+    })
+    expect(omerTuesdayCpt).toEqual([])
+
+    const fatmaTuesdayCpt = findCandidates([], {
+      testType: 'CPT',
+      startDate: '2027-01-05',
+      doctorRule: 'fatma_hursit',
+      psychologistFilter: 'gulcin',
+      today: TODAY,
+      horizonDays: 0,
+    })
+    expect(fatmaTuesdayCpt.some((item) => item.times.includes('13:15'))).toBe(true)
+
+    const fatmaStanford = findCandidates([], {
+      testType: 'Stanford-Binet',
+      startDate: '2027-01-07',
+      doctorRule: 'fatma_hursit',
+      psychologistFilter: 'meryem',
+      today: TODAY,
+      horizonDays: 1,
+    })
+    expect(fatmaStanford.every((item) => item.date !== '2027-01-08')).toBe(true)
+    expect(fatmaStanford.some((item) => item.times.includes('13:15'))).toBe(true)
+  })
+
+  it('blocks WISC-IV only for Dr. Ömer / Dr. Necati', () => {
+    expect(facultyWiscIvBlocked('WISC-IV', 'omer_necati')).toBe(true)
+    expect(facultyWiscIvBlocked('WISC-IV', 'fatma_hursit')).toBe(false)
+    expect(facultyWiscIvBlocked('WISC-IV', 'assistant')).toBe(false)
+    expect(facultyWiscIvBlocked('WISC-R', 'omer_necati')).toBe(false)
+
+    const assistant = findCandidates([], {
       testType: 'WISC-IV',
       startDate: '2027-01-04',
-      facultyPatient: true,
+      doctorRule: 'assistant',
+      psychologistFilter: 'all',
+      today: TODAY,
+      horizonDays: 4,
+    })
+    expect(assistant.some((item) => item.date === '2027-01-08')).toBe(true)
+    expect(assistant.every((item) => item.times.join(',') === '13:15,14:15')).toBe(true)
+
+    const omer = findCandidates([], {
+      testType: 'WISC-IV',
+      startDate: '2027-01-04',
+      doctorRule: 'omer_necati',
       psychologistFilter: 'all',
       today: TODAY,
       horizonDays: 10,
     })
-    expect(found).toEqual([])
+    expect(omer).toEqual([])
+
+    const fatma = findCandidates([], {
+      testType: 'WISC-IV',
+      startDate: '2027-01-04',
+      doctorRule: 'fatma_hursit',
+      psychologistFilter: 'all',
+      today: TODAY,
+      horizonDays: 4,
+    })
+    expect(fatma.length).toBeGreaterThan(0)
+    expect(fatma.every((item) => item.date !== '2027-01-08')).toBe(true)
+    expect(fatma.some((item) => item.date === '2027-01-04' && item.times.join(',') === '13:15,14:15')).toBe(
+      true,
+    )
+    expect(fatma.some((item) => item.date === '2027-01-07')).toBe(true)
   })
 })
 
@@ -152,7 +291,7 @@ describe('occupied slots', () => {
     const found = findCandidates(slots, {
       testType: 'WISC-IV',
       startDate: '2027-01-04',
-      facultyPatient: false,
+      doctorRule: 'assistant',
       psychologistFilter: 'meryem',
       today: TODAY,
       horizonDays: 0,
@@ -166,7 +305,7 @@ describe('recommendation ranking', () => {
     const ranked = rankBookings([], {
       testType: 'AGTE',
       startDate: '2027-01-04',
-      facultyPatient: false,
+      doctorRule: 'assistant',
       psychologistFilter: 'all',
       today: TODAY,
       horizonDays: 5,
