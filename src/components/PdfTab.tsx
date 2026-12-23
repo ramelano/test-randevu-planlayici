@@ -1,7 +1,6 @@
 import { useState, type DragEvent } from 'react'
 import { applyParsedPdf, findManualConflicts } from '../lib/api'
 import { formatTurkishShort } from '../lib/dates'
-import { parsePdfFile } from '../lib/pdfExtract'
 import type { ParsedPdf, SlotRecord } from '../lib/types'
 import { PSYCHOLOGIST_LABELS } from '../lib/types'
 
@@ -32,6 +31,7 @@ export function PdfTab({
     setBusy(true)
     setError('')
     try {
+      const { parsePdfFile } = await import('../lib/pdfExtract')
       const next: Preview[] = []
       for (const file of files) {
         const parsed = await parsePdfFile(file)
