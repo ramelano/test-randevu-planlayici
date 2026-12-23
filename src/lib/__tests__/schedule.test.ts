@@ -88,9 +88,9 @@ describe('slot compatibility', () => {
   })
 })
 
-describe('+10 day minimum and custom dates', () => {
-  it('defaults the minimum start date to today plus 10 days', () => {
-    expect(minStartDate('2026-12-23')).toBe('2027-01-02')
+describe('+11 day minimum and custom dates', () => {
+  it('defaults the minimum start date to today plus 11 days', () => {
+    expect(minStartDate('2026-12-23')).toBe('2027-01-03')
   })
 
   it('does not offer slots before the chosen start date', () => {
