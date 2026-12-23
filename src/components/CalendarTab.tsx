@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { blockSlots, bookSlots, cancelBooking, clearSlot, updateSlotDetails } from '../lib/api'
 import {
   pairedSlotRole,
@@ -106,10 +106,43 @@ function EligibleTestsTooltip({
   tests: EligibleSlotTest[]
   dayIndex: number
 }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const [above, setAbove] = useState(false)
+
+  useLayoutEffect(() => {
+    const tooltip = ref.current
+    const slot = tooltip?.parentElement
+    if (!tooltip || !slot) return
+    const tooltipEl = tooltip
+    const slotEl = slot
+
+    function place() {
+      const slotRect = slotEl.getBoundingClientRect()
+      const estimatedHeight = tooltipEl.offsetHeight || 52 + Math.max(tests.length, 1) * 24
+      const spaceBelow = window.innerHeight - slotRect.bottom
+      const spaceAbove = slotRect.top
+      setAbove(spaceBelow < estimatedHeight + 8 && spaceAbove > estimatedHeight + 8)
+    }
+
+    slotEl.addEventListener('mouseenter', place)
+    slotEl.addEventListener('focus', place)
+    window.addEventListener('scroll', place, true)
+    window.addEventListener('resize', place)
+    return () => {
+      slotEl.removeEventListener('mouseenter', place)
+      slotEl.removeEventListener('focus', place)
+      window.removeEventListener('scroll', place, true)
+      window.removeEventListener('resize', place)
+    }
+  }, [tests.length])
+
   return (
     <span
+      ref={ref}
       role="tooltip"
-      className={`pointer-events-none absolute top-full z-50 mt-1 hidden w-56 max-w-[min(16rem,calc(100vw-2rem))] rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-left text-white shadow-lg ${tooltipAlignClass(dayIndex)} [@media(hover:hover)_and_(pointer:fine)]:group-hover:block [@media(hover:hover)_and_(pointer:fine)]:group-focus-visible:block`}
+      className={`pointer-events-none absolute z-50 hidden w-56 max-w-[min(16rem,calc(100vw-2rem))] rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-left text-white shadow-lg ${
+        above ? 'bottom-full mb-1' : 'top-full mt-1'
+      } ${tooltipAlignClass(dayIndex)} [@media(hover:hover)_and_(pointer:fine)]:group-hover:block [@media(hover:hover)_and_(pointer:fine)]:group-focus-visible:block`}
     >
       <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-teal-200">
         Verilebilecek testler
