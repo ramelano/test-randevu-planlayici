@@ -1,11 +1,14 @@
 import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import { parsePdfItems } from './pdfParser'
-import type { ParsedPdf, PdfTextItem } from './types'
+import type { ParsedPdf, PdfTextItem, PsychologistId } from './types'
 
 GlobalWorkerOptions.workerSrc = workerUrl
 
-export async function parsePdfFile(file: File): Promise<ParsedPdf> {
+export async function parsePdfFile(
+  file: File,
+  psychologistHint?: PsychologistId | null,
+): Promise<ParsedPdf> {
   const data = new Uint8Array(await file.arrayBuffer())
   const loadingTask = getDocument({ data, useSystemFonts: true })
   const pdf = await loadingTask.promise
@@ -30,5 +33,5 @@ export async function parsePdfFile(file: File): Promise<ParsedPdf> {
     await loadingTask.destroy()
   }
 
-  return parsePdfItems(items)
+  return parsePdfItems(items, psychologistHint)
 }

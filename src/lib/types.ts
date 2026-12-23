@@ -26,6 +26,7 @@ export type SlotRecord = {
   test_type: StoredTestType | null
   group_id: string | null
   block_reason: string | null
+  note: string | null
   source: SlotSource
   updated_at?: string
 }
@@ -46,6 +47,7 @@ export type ParsedSlot = {
   status: SlotStatus
   test_type: StoredTestType | null
   block_reason: string | null
+  note: string | null
 }
 
 export type ParsedPdf = {

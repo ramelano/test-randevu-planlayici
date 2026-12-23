@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { blockSlots, bookSlots, cancelBooking, clearSlot } from '../lib/api'
+import { blockSlots, bookSlots, cancelBooking, clearSlot, updateSlotDetails } from '../lib/api'
 import { formatErrorMessage } from '../lib/errors'
 import {
   addDaysIso,
@@ -19,14 +19,36 @@ import {
   pairedGroupSlots,
   slotsForPsychologist,
 } from '../lib/schedule'
-import type { PsychologistId, SlotRecord, TestType } from '../lib/types'
+import type { PsychologistId, SlotRecord, StoredTestType, TestType } from '../lib/types'
 import { PSYCHOLOGIST_LABELS, PSYCHOLOGISTS } from '../lib/types'
+
+const EDITABLE_TEST_TYPES: StoredTestType[] = [
+  'WISC-R',
+  'Stanford-Binet',
+  'AGTE',
+  'CPT',
+  'WISC-IV',
+  'OTHER',
+]
 
 type ModalState =
   | { kind: 'free'; psychologist: PsychologistId; date: string; time: string }
   | { kind: 'booked'; slot: SlotRecord }
   | { kind: 'blocked'; slot: SlotRecord }
   | null
+
+function slotNote(record: SlotRecord | undefined): string | null {
+  const note = record?.note?.trim()
+  return note ? note : null
+}
+
+function NoteTooltip({ note }: { note: string }) {
+  return (
+    <span className="pointer-events-none absolute left-0 top-full z-30 mt-1 hidden max-w-xs whitespace-normal break-words rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs text-white shadow-lg group-hover:block">
+      {note}
+    </span>
+  )
+}
 
 export function CalendarTab({
   slots,
@@ -41,6 +63,10 @@ export function CalendarTab({
   const [modal, setModal] = useState<ModalState>(null)
   const [reason, setReason] = useState('İZİN')
   const [scope, setScope] = useState<'slot' | 'morning' | 'afternoon' | 'day'>('slot')
+  const [bookNote, setBookNote] = useState('')
+  const [editNote, setEditNote] = useState('')
+  const [editTestType, setEditTestType] = useState<StoredTestType>('OTHER')
+  const [editBlockReason, setEditBlockReason] = useState('')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const occupancy = useMemo(() => buildOccupancy(slots), [slots])
@@ -63,6 +89,25 @@ export function CalendarTab({
       setMessage('')
       setError(formatErrorMessage(caught, fallback))
     }
+  }
+
+  function openFree(psychologistId: PsychologistId, date: string, time: string) {
+    setBookNote('')
+    setReason('İZİN')
+    setScope('slot')
+    setModal({ kind: 'free', psychologist: psychologistId, date, time })
+  }
+
+  function openBooked(slot: SlotRecord) {
+    setEditNote(slot.note ?? '')
+    setEditTestType(slot.test_type ?? 'OTHER')
+    setModal({ kind: 'booked', slot })
+  }
+
+  function openBlocked(slot: SlotRecord) {
+    setEditNote(slot.note ?? '')
+    setEditBlockReason(slot.block_reason ?? '')
+    setModal({ kind: 'blocked', slot })
   }
 
   return (
@@ -114,9 +159,9 @@ export function CalendarTab({
 
       <div className="space-y-6">
         {visible.map((id) => (
-          <section key={id} className="overflow-x-auto rounded-2xl border border-slate-200 bg-white p-4">
+          <section key={id} className="rounded-2xl border border-slate-200 bg-white p-4">
             <h3 className="mb-3 font-medium">{PSYCHOLOGIST_LABELS[id]}</h3>
-            <div className="grid min-w-[720px] grid-cols-5 gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-5">
               {days.map((date) => {
                 const daySlots = slotsForPsychologist(id, date)
                 return (
@@ -128,32 +173,40 @@ export function CalendarTab({
                       <div className="space-y-1">
                         {daySlots.map((time) => {
                           const record = occupancy.get(occupancyKey(id, date, time))
+                          const note = slotNote(record)
                           const color = !record
                             ? 'bg-emerald-100 text-emerald-900'
                             : record.status === 'booked'
                               ? 'bg-sky-100 text-sky-900'
                               : 'bg-amber-100 text-amber-950'
+                          const bookedLabel = record?.test_type ? `${record.test_type} · Dolu` : 'Dolu'
                           return (
                             <button
                               key={time}
                               type="button"
+                              title={note ?? undefined}
                               onClick={() => {
-                                if (!record) setModal({ kind: 'free', psychologist: id, date, time })
-                                else if (record.status === 'booked') setModal({ kind: 'booked', slot: record })
-                                else setModal({ kind: 'blocked', slot: record })
+                                if (!record) openFree(id, date, time)
+                                else if (record.status === 'booked') openBooked(record)
+                                else openBlocked(record)
                               }}
-                              className={`block w-full rounded-md px-2 py-1 text-left text-xs ${color}`}
+                              className={`group relative block w-full rounded-md px-2 py-1 text-left text-xs ${color}`}
                             >
                               <span className="font-medium">{time}</span>
                               {record?.status === 'booked' ? (
                                 <span className="ml-1">
-                                  {record.test_type ?? 'Dolu'} · {record.source === 'pdf' ? 'PDF' : 'Elle'}
+                                  {bookedLabel}
+                                  {note ? <span className="ml-1 text-sky-700">· Not</span> : null}
                                 </span>
                               ) : null}
                               {record?.status === 'blocked' ? (
-                                <span className="ml-1">{record.block_reason ?? 'Kapalı'}</span>
+                                <span className="ml-1">
+                                  {record.block_reason ?? 'Kapalı'}
+                                  {note ? <span className="ml-1 text-amber-800">· Not</span> : null}
+                                </span>
                               ) : null}
                               {!record ? <span className="ml-1">Boş</span> : null}
+                              {note ? <NoteTooltip note={note} /> : null}
                             </button>
                           )
                         })}
@@ -176,6 +229,16 @@ export function CalendarTab({
                 <p className="mt-1 text-sm text-slate-600">
                   {PSYCHOLOGIST_LABELS[modal.psychologist]} · {formatTurkishShort(modal.date)} · {modal.time}
                 </p>
+                <label className="mt-3 block text-sm font-medium">
+                  Açıklama (isteğe bağlı)
+                  <input
+                    value={bookNote}
+                    maxLength={200}
+                    onChange={(event) => setBookNote(event.target.value)}
+                    placeholder="Açıklama ekleyin..."
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+                  />
+                </label>
                 <p className="mt-3 text-sm font-medium">Verildi</p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {compatibleTestsForSlot(modal.psychologist, modal.date, modal.time).map((test) => (
@@ -201,6 +264,7 @@ export function CalendarTab({
                               date: modal.date,
                               times,
                               testType: test as TestType,
+                              note: bookNote,
                             }),
                           'Randevu verildi.',
                           'Randevu kaydedilemedi.',
@@ -294,26 +358,70 @@ export function CalendarTab({
                     </div>
                   )
                 })()}
-                <button
-                  type="button"
-                  className="mt-4 rounded-lg bg-rose-700 px-3 py-2 text-sm text-white"
-                  onClick={async () => {
-                    const pair = pairedGroupSlots(slots, modal.slot)
-                    if (pair.length > 1) {
-                      const confirmed = window.confirm(
-                        'Bu randevu eşleşmiş iki slottan oluşur. İptal edilirse her iki slot da boşa çekilecektir. Devam etmek istiyor musunuz?',
+                <label className="mt-3 block text-sm font-medium">
+                  Test türü
+                  <select
+                    value={editTestType}
+                    onChange={(event) => setEditTestType(event.target.value as StoredTestType)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+                  >
+                    {EDITABLE_TEST_TYPES.map((testType) => (
+                      <option key={testType} value={testType}>
+                        {testType}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="mt-3 block text-sm font-medium">
+                  Açıklama
+                  <textarea
+                    value={editNote}
+                    maxLength={200}
+                    rows={3}
+                    placeholder="Açıklama ekleyin..."
+                    onChange={(event) => setEditNote(event.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+                  />
+                </label>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="rounded-lg bg-teal-700 px-3 py-2 text-sm text-white"
+                    onClick={async () => {
+                      await runAction(
+                        () =>
+                          updateSlotDetails(modal.slot, {
+                            note: editNote,
+                            testType: editTestType,
+                          }),
+                        'Slot güncellendi.',
+                        'Slot güncellenemedi.',
                       )
-                      if (!confirmed) return
-                    }
-                    await runAction(
-                      () => cancelBooking(modal.slot),
-                      pair.length > 1 ? 'Eşleşmiş slotlar boşa çekildi.' : 'Slot boşa çekildi.',
-                      'Slot boşa çekilemedi.',
-                    )
-                  }}
-                >
-                  Boşa Çek
-                </button>
+                    }}
+                  >
+                    Kaydet
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded-lg bg-rose-700 px-3 py-2 text-sm text-white"
+                    onClick={async () => {
+                      const pair = pairedGroupSlots(slots, modal.slot)
+                      if (pair.length > 1) {
+                        const confirmed = window.confirm(
+                          'Bu randevu eşleşmiş iki slottan oluşur. İptal edilirse her iki slot da boşa çekilecektir. Devam etmek istiyor musunuz?',
+                        )
+                        if (!confirmed) return
+                      }
+                      await runAction(
+                        () => cancelBooking(modal.slot),
+                        pair.length > 1 ? 'Eşleşmiş slotlar boşa çekildi.' : 'Slot boşa çekildi.',
+                        'Slot boşa çekilemedi.',
+                      )
+                    }}
+                  >
+                    Boşa Çek
+                  </button>
+                </div>
               </>
             ) : null}
 
@@ -323,26 +431,65 @@ export function CalendarTab({
                 <p className="mt-1 text-sm text-slate-600">
                   {modal.slot.block_reason} · {formatTurkishShort(modal.slot.slot_date)} · {modal.slot.slot_time}
                 </p>
-                <button
-                  type="button"
-                  className="mt-4 rounded-lg bg-slate-800 px-3 py-2 text-sm text-white"
-                  onClick={async () => {
-                    const pair = pairedGroupSlots(slots, modal.slot)
-                    if (pair.length > 1) {
-                      const confirmed = window.confirm(
-                        'Bu kayıt eşleşmiş slotlarla bağlıdır. İptal edilirse her iki slot da boşa çekilecektir. Devam etmek istiyor musunuz?',
+                <label className="mt-3 block text-sm font-medium">
+                  Neden
+                  <input
+                    value={editBlockReason}
+                    maxLength={32}
+                    onChange={(event) => setEditBlockReason(event.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+                  />
+                </label>
+                <label className="mt-3 block text-sm font-medium">
+                  Açıklama
+                  <textarea
+                    value={editNote}
+                    maxLength={200}
+                    rows={3}
+                    placeholder="Açıklama ekleyin..."
+                    onChange={(event) => setEditNote(event.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal"
+                  />
+                </label>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="rounded-lg bg-teal-700 px-3 py-2 text-sm text-white"
+                    onClick={async () => {
+                      await runAction(
+                        () =>
+                          updateSlotDetails(modal.slot, {
+                            note: editNote,
+                            blockReason: editBlockReason,
+                          }),
+                        'Blok güncellendi.',
+                        'Blok güncellenemedi.',
                       )
-                      if (!confirmed) return
-                    }
-                    await runAction(
-                      () => clearSlot(modal.slot),
-                      pair.length > 1 ? 'Eşleşmiş slotlar boşa çekildi.' : 'Blok kaldırıldı.',
-                      'Blok kaldırılamadı.',
-                    )
-                  }}
-                >
-                  Boşa Çek
-                </button>
+                    }}
+                  >
+                    Kaydet
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded-lg bg-slate-800 px-3 py-2 text-sm text-white"
+                    onClick={async () => {
+                      const pair = pairedGroupSlots(slots, modal.slot)
+                      if (pair.length > 1) {
+                        const confirmed = window.confirm(
+                          'Bu kayıt eşleşmiş slotlarla bağlıdır. İptal edilirse her iki slot da boşa çekilecektir. Devam etmek istiyor musunuz?',
+                        )
+                        if (!confirmed) return
+                      }
+                      await runAction(
+                        () => clearSlot(modal.slot),
+                        pair.length > 1 ? 'Eşleşmiş slotlar boşa çekildi.' : 'Blok kaldırıldı.',
+                        'Blok kaldırılamadı.',
+                      )
+                    }}
+                  >
+                    Boşa Çek
+                  </button>
+                </div>
               </>
             ) : null}
 
