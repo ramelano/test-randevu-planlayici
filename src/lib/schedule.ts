@@ -38,6 +38,10 @@ const WISC_R_DURATION = 60
 const CPT_DURATION = 30
 const MAX_COMBO_GAP_MINUTES = 60
 
+export const GULCIN_SECONDARY_MAX_CPT = 1
+export const GULCIN_SECONDARY_MAX_BOOKED_SLOTS = 3
+export const SECONDARY_PRIORITY_BADGE = 'İkincil öncelik · CPT yoğunluğu düşük'
+
 export function isAfternoon(time: string): boolean {
   return time >= '13:00'
 }
@@ -239,14 +243,70 @@ export function isSameHalfDay(timeA: string, timeB: string): boolean {
   return isMorning(timeA) === isMorning(timeB)
 }
 
+export function comboWiscFirst(wiscTime: string, cptTime: string): boolean {
+  return timeToMinutes(wiscTime) < timeToMinutes(cptTime)
+}
+
 export function comboPairAllowed(wiscTime: string, cptTime: string): boolean {
+  if (!comboWiscFirst(wiscTime, cptTime)) return false
   if (!isSameHalfDay(wiscTime, cptTime)) return false
   const gap = comboGapMinutes(wiscTime, cptTime)
   return gap !== null && gap <= MAX_COMBO_GAP_MINUTES
 }
 
-export function comboWiscFirst(wiscTime: string, cptTime: string): boolean {
-  return timeToMinutes(wiscTime) <= timeToMinutes(cptTime)
+export function isSecondaryPriorityTest(testType: TestType): boolean {
+  return testType === 'WISC-R' || testType === 'Stanford-Binet' || testType === 'WISC-R + CPT'
+}
+
+export function gulcinDayLoad(
+  slots: SlotRecord[],
+  date: string,
+): { cptCount: number; bookedCount: number } {
+  let cptCount = 0
+  let bookedCount = 0
+  for (const slot of slots) {
+    if (slot.psychologist !== 'gulcin' || slot.slot_date !== date || slot.status !== 'booked') continue
+    bookedCount += 1
+    if (slot.test_type === 'CPT') cptCount += 1
+  }
+  return { cptCount, bookedCount }
+}
+
+export function gulcinEligibleForSecondaryTests(slots: SlotRecord[], date: string): boolean {
+  const { cptCount, bookedCount } = gulcinDayLoad(slots, date)
+  return cptCount <= GULCIN_SECONDARY_MAX_CPT && bookedCount <= GULCIN_SECONDARY_MAX_BOOKED_SLOTS
+}
+
+export function comboWiscTimes(
+  wiscPsychologist: PsychologistId,
+  date: string,
+  wiscTime: string,
+): string[] {
+  if (wiscPsychologist === 'gulcin') {
+    const pair = consecutivePair('gulcin', date, wiscTime)
+    return pair ? [...pair] : []
+  }
+  return [wiscTime]
+}
+
+export function gulcinSelfComboOptions(
+  date: string,
+): Array<{ wiscTime: string; wiscTimes: string[]; cptTime: string; times: string[] }> {
+  const options: Array<{ wiscTime: string; wiscTimes: string[]; cptTime: string; times: string[] }> = []
+  for (const half of ['morning', 'afternoon'] as const) {
+    const slots = halfDaySlots('gulcin', date, half)
+    for (let index = 0; index <= slots.length - 3; index += 1) {
+      const wiscTimes = [slots[index]!, slots[index + 1]!]
+      const cptTime = slots[index + 2]!
+      options.push({
+        wiscTime: wiscTimes[0]!,
+        wiscTimes,
+        cptTime,
+        times: [...wiscTimes, cptTime],
+      })
+    }
+  }
+  return options
 }
 
 export function comboGapBadge(gapMinutes: number): string {
@@ -260,6 +320,7 @@ export function comboBookingRows(params: {
   wiscTime: string
   cptTime: string
   groupId: string
+  note?: string | null
 }): Array<{
   psychologist: PsychologistId
   slot_date: string
@@ -268,22 +329,26 @@ export function comboBookingRows(params: {
   test_type: 'WISC-R' | 'CPT'
   group_id: string
   block_reason: null
+  note: string | null
   source: 'manual'
   updated_at: string
 }> {
   const updatedAt = new Date().toISOString()
+  const note = params.note ?? null
+  const wiscTimes = comboWiscTimes(params.wiscPsychologist, params.date, params.wiscTime)
   return [
-    {
+    ...wiscTimes.map((slotTime) => ({
       psychologist: params.wiscPsychologist,
       slot_date: params.date,
-      slot_time: params.wiscTime,
-      status: 'booked',
-      test_type: 'WISC-R',
+      slot_time: slotTime,
+      status: 'booked' as const,
+      test_type: 'WISC-R' as const,
       group_id: params.groupId,
       block_reason: null,
-      source: 'manual',
+      note,
+      source: 'manual' as const,
       updated_at: updatedAt,
-    },
+    })),
     {
       psychologist: 'gulcin',
       slot_date: params.date,
@@ -292,6 +357,7 @@ export function comboBookingRows(params: {
       test_type: 'CPT',
       group_id: params.groupId,
       block_reason: null,
+      note,
       source: 'manual',
       updated_at: updatedAt,
     },

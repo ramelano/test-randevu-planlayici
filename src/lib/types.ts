@@ -84,6 +84,12 @@ export type CandidateBooking = {
 export type RankedBooking = CandidateBooking & {
   load: number
   rationale: string
+  secondaryPriority: boolean
+}
+
+export type RecommendationDayGroup = {
+  date: string
+  items: RankedBooking[]
 }
 
 export type SearchOptions = {
