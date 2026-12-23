@@ -1,0 +1,295 @@
+import { useMemo, useState } from 'react'
+import { blockSlots, bookSlots, cancelBooking, clearSlot } from '../lib/api'
+import {
+  addDaysIso,
+  formatTurkishDate,
+  formatTurkishShort,
+  isWeekend,
+  minStartDate,
+  mondayOfWeek,
+  todayIso,
+} from '../lib/dates'
+import {
+  bookingTimes,
+  buildOccupancy,
+  compatibleTestsForSlot,
+  halfDaySlots,
+  occupancyKey,
+  slotsForPsychologist,
+} from '../lib/schedule'
+import type { PsychologistId, SlotRecord, TestType } from '../lib/types'
+import { PSYCHOLOGIST_LABELS, PSYCHOLOGISTS } from '../lib/types'
+
+type ModalState =
+  | { kind: 'free'; psychologist: PsychologistId; date: string; time: string }
+  | { kind: 'booked'; slot: SlotRecord }
+  | { kind: 'blocked'; slot: SlotRecord }
+  | null
+
+export function CalendarTab({
+  slots,
+  onChanged,
+}: {
+  slots: SlotRecord[]
+  onChanged: () => Promise<void>
+}) {
+  const today = todayIso()
+  const [weekStart, setWeekStart] = useState(mondayOfWeek(today))
+  const [psychologist, setPsychologist] = useState<PsychologistId | 'all'>('all')
+  const [modal, setModal] = useState<ModalState>(null)
+  const [reason, setReason] = useState('İZİN')
+  const [scope, setScope] = useState<'slot' | 'morning' | 'afternoon' | 'day'>('slot')
+  const [message, setMessage] = useState('')
+  const occupancy = useMemo(() => buildOccupancy(slots), [slots])
+  const days = [0, 1, 2, 3, 4].map((offset) => addDaysIso(weekStart, offset))
+  const visible = psychologist === 'all' ? PSYCHOLOGISTS : [psychologist]
+
+  async function refresh(text: string) {
+    await onChanged()
+    setModal(null)
+    setMessage(text)
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="rounded-lg bg-white px-3 py-2 text-sm" onClick={() => setWeekStart(addDaysIso(weekStart, -7))}>
+          Önceki hafta
+        </button>
+        <button type="button" className="rounded-lg bg-white px-3 py-2 text-sm" onClick={() => setWeekStart(mondayOfWeek(today))}>
+          Bugün
+        </button>
+        <button
+          type="button"
+          className="rounded-lg bg-white px-3 py-2 text-sm"
+          onClick={() => {
+            let date = minStartDate(today)
+            while (isWeekend(date)) date = addDaysIso(date, 1)
+            setWeekStart(mondayOfWeek(date))
+          }}
+        >
+          +10g
+        </button>
+        <button type="button" className="rounded-lg bg-white px-3 py-2 text-sm" onClick={() => setWeekStart(addDaysIso(weekStart, 7))}>
+          Sonraki hafta
+        </button>
+        <div className="ml-auto flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setPsychologist('all')}
+            className={`rounded-full px-3 py-1.5 text-sm ${psychologist === 'all' ? 'bg-teal-700 text-white' : 'bg-white'}`}
+          >
+            Karşılaştır
+          </button>
+          {PSYCHOLOGISTS.map((id) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setPsychologist(id)}
+              className={`rounded-full px-3 py-1.5 text-sm ${psychologist === id ? 'bg-teal-700 text-white' : 'bg-white'}`}
+            >
+              {PSYCHOLOGIST_LABELS[id]}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {message ? <p className="text-sm text-teal-800">{message}</p> : null}
+
+      <div className="space-y-6">
+        {visible.map((id) => (
+          <section key={id} className="overflow-x-auto rounded-2xl border border-slate-200 bg-white p-4">
+            <h3 className="mb-3 font-medium">{PSYCHOLOGIST_LABELS[id]}</h3>
+            <div className="grid min-w-[720px] grid-cols-5 gap-2">
+              {days.map((date) => {
+                const daySlots = slotsForPsychologist(id, date)
+                return (
+                  <div key={date} className="rounded-xl bg-slate-50 p-2">
+                    <p className="mb-2 text-xs font-medium text-slate-600">{formatTurkishDate(date)}</p>
+                    {daySlots.length === 0 ? (
+                      <p className="text-xs text-slate-400">Kapalı</p>
+                    ) : (
+                      <div className="space-y-1">
+                        {daySlots.map((time) => {
+                          const record = occupancy.get(occupancyKey(id, date, time))
+                          const color = !record
+                            ? 'bg-emerald-100 text-emerald-900'
+                            : record.status === 'booked'
+                              ? 'bg-sky-100 text-sky-900'
+                              : 'bg-amber-100 text-amber-950'
+                          return (
+                            <button
+                              key={time}
+                              type="button"
+                              onClick={() => {
+                                if (!record) setModal({ kind: 'free', psychologist: id, date, time })
+                                else if (record.status === 'booked') setModal({ kind: 'booked', slot: record })
+                                else setModal({ kind: 'blocked', slot: record })
+                              }}
+                              className={`block w-full rounded-md px-2 py-1 text-left text-xs ${color}`}
+                            >
+                              <span className="font-medium">{time}</span>
+                              {record?.status === 'booked' ? (
+                                <span className="ml-1">
+                                  {record.test_type ?? 'Dolu'} · {record.source === 'pdf' ? 'PDF' : 'Elle'}
+                                </span>
+                              ) : null}
+                              {record?.status === 'blocked' ? (
+                                <span className="ml-1">{record.block_reason ?? 'Kapalı'}</span>
+                              ) : null}
+                              {!record ? <span className="ml-1">Boş</span> : null}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          </section>
+        ))}
+      </div>
+
+      {modal ? (
+        <div className="fixed inset-0 z-20 flex items-center justify-center bg-slate-900/40 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-lg">
+            {modal.kind === 'free' ? (
+              <>
+                <h3 className="text-lg font-semibold">Boş slot</h3>
+                <p className="mt-1 text-sm text-slate-600">
+                  {PSYCHOLOGIST_LABELS[modal.psychologist]} · {formatTurkishShort(modal.date)} · {modal.time}
+                </p>
+                <p className="mt-3 text-sm font-medium">Verildi</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {compatibleTestsForSlot(modal.psychologist, modal.date, modal.time).map((test) => (
+                    <button
+                      key={test}
+                      type="button"
+                      className="rounded-lg bg-teal-700 px-3 py-1.5 text-sm text-white"
+                      onClick={async () => {
+                        const times = bookingTimes(modal.psychologist, modal.date, modal.time, test)
+                        if (!times) return
+                        const needed = times.filter(
+                          (slotTime) =>
+                            occupancy.get(occupancyKey(modal.psychologist, modal.date, slotTime)),
+                        )
+                        if (needed.length > 0) {
+                          setMessage('Eşleşen slotlardan biri dolu.')
+                          return
+                        }
+                        await bookSlots({
+                          psychologist: modal.psychologist,
+                          date: modal.date,
+                          times,
+                          testType: test as TestType,
+                        })
+                        await refresh('Randevu verildi.')
+                      }}
+                    >
+                      {test}
+                    </button>
+                  ))}
+                </div>
+                {compatibleTestsForSlot(modal.psychologist, modal.date, modal.time).length === 0 ? (
+                  <p className="mt-2 text-sm text-slate-500">Bu slota uyumlu test yok.</p>
+                ) : null}
+
+                <p className="mt-4 text-sm font-medium">İzin / Kapalı Ekle</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {(
+                    [
+                      ['slot', 'Tek slot'],
+                      ['morning', 'Sabah'],
+                      ['afternoon', 'Öğleden sonra'],
+                      ['day', 'Tüm gün'],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => setScope(value)}
+                      className={`rounded-lg px-3 py-1.5 text-sm ${scope === value ? 'bg-slate-800 text-white' : 'bg-slate-100'}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  value={reason}
+                  maxLength={32}
+                  onChange={(event) => setReason(event.target.value)}
+                  className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+                <button
+                  type="button"
+                  className="mt-3 rounded-lg bg-amber-700 px-3 py-2 text-sm text-white"
+                  onClick={async () => {
+                    const times =
+                      scope === 'slot'
+                        ? [modal.time]
+                        : scope === 'day'
+                          ? slotsForPsychologist(modal.psychologist, modal.date)
+                          : halfDaySlots(modal.psychologist, modal.date, scope)
+                    await blockSlots({
+                      psychologist: modal.psychologist,
+                      date: modal.date,
+                      times,
+                      reason,
+                    })
+                    await refresh('İzin / kapalı kaydedildi.')
+                  }}
+                >
+                  İzin / Kapalı Ekle
+                </button>
+              </>
+            ) : null}
+
+            {modal.kind === 'booked' ? (
+              <>
+                <h3 className="text-lg font-semibold">Verildi</h3>
+                <p className="mt-1 text-sm text-slate-600">
+                  {PSYCHOLOGIST_LABELS[modal.slot.psychologist]} · {formatTurkishShort(modal.slot.slot_date)} ·{' '}
+                  {modal.slot.slot_time} · {modal.slot.test_type}
+                </p>
+                <button
+                  type="button"
+                  className="mt-4 rounded-lg bg-rose-700 px-3 py-2 text-sm text-white"
+                  onClick={async () => {
+                    await cancelBooking(modal.slot)
+                    await refresh('Slot boşa çekildi.')
+                  }}
+                >
+                  Boşa Çek
+                </button>
+              </>
+            ) : null}
+
+            {modal.kind === 'blocked' ? (
+              <>
+                <h3 className="text-lg font-semibold">İzin / Kapalı</h3>
+                <p className="mt-1 text-sm text-slate-600">
+                  {modal.slot.block_reason} · {formatTurkishShort(modal.slot.slot_date)} · {modal.slot.slot_time}
+                </p>
+                <button
+                  type="button"
+                  className="mt-4 rounded-lg bg-slate-800 px-3 py-2 text-sm text-white"
+                  onClick={async () => {
+                    await clearSlot(modal.slot)
+                    await refresh('Blok kaldırıldı.')
+                  }}
+                >
+                  Boşa Çek
+                </button>
+              </>
+            ) : null}
+
+            <button type="button" className="mt-4 block text-sm text-slate-500" onClick={() => setModal(null)}>
+              Kapat
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  )
+}
