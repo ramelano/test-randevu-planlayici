@@ -16,6 +16,7 @@ import {
 } from './schedule'
 import type {
   CandidateBooking,
+  DoctorRule,
   PsychologistId,
   RankedBooking,
   SearchOptions,
@@ -65,7 +66,7 @@ function findWiscRCptCandidates(slots: SlotRecord[], options: SearchOptions): Ca
           for (const cptTime of cptTimes) {
             if (!comboPairAllowed(wiscTime, cptTime)) continue
             const times = comboWiscFirst(wiscTime, cptTime) ? [wiscTime, cptTime] : [cptTime, wiscTime]
-            if (!facultyAllows(date, [wiscTime, cptTime], options.facultyPatient)) continue
+            if (!facultyAllows(date, [wiscTime, cptTime], options.doctorRule)) continue
             const gapMinutes = comboGapMinutes(wiscTime, cptTime)
             if (gapMinutes === null) continue
 
@@ -113,7 +114,7 @@ export function findCandidates(
         for (const time of slotsForPsychologist(psychologist, date)) {
           const times = bookingTimes(psychologist, date, time, options.testType)
           if (!times) continue
-          if (!facultyAllows(date, times, options.facultyPatient)) continue
+          if (!facultyAllows(date, times, options.doctorRule)) continue
           if (!times.every((slotTime) => isFree(occupancy, psychologist, date, slotTime))) continue
           found.push({
             psychologist,
@@ -283,6 +284,6 @@ export function rankBookings(
   }))
 }
 
-export function facultyWiscIvBlocked(testType: TestType, facultyPatient: boolean): boolean {
-  return facultyPatient && testType === 'WISC-IV'
+export function facultyWiscIvBlocked(testType: TestType, doctorRule: DoctorRule): boolean {
+  return testType === 'WISC-IV' && doctorRule === 'omer_necati'
 }

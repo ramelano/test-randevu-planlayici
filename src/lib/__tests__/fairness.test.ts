@@ -94,7 +94,7 @@ describe('fairness load', () => {
     const ranked = rankBookings(slots, {
       testType: 'WISC-R',
       startDate: '2027-01-04',
-      facultyPatient: false,
+      doctorRule: 'assistant',
       psychologistFilter: 'all',
       today,
       horizonDays: 1,

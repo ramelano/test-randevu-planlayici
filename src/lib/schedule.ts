@@ -4,7 +4,7 @@ import {
   isWednesday,
   isWeekend,
 } from './dates'
-import type { PsychologistId, SlotRecord, SlotTestType, TestType } from './types'
+import type { DoctorRule, PsychologistId, SlotRecord, SlotTestType, TestType } from './types'
 import { FAIRNESS_POOL, SLOT_TEST_TYPES, TEAM_WISC_R_SLOTS, WISC_R_CPT_POOL } from './types'
 
 export const GULCIN_MORNING = ['08:30', '09:00', '09:30', '10:00', '10:30', '11:00']
@@ -179,9 +179,10 @@ export function isFree(
   return !occupancy.has(occupancyKey(psychologist, date, time))
 }
 
-export function facultyAllows(date: string, times: string[], facultyPatient: boolean): boolean {
-  if (!facultyPatient) return true
+export function facultyAllows(date: string, times: string[], doctorRule: DoctorRule): boolean {
+  if (doctorRule === 'assistant') return true
   if (isFriday(date)) return false
+  if (doctorRule === 'fatma_hursit') return true
   return times.every((time) => !isAfternoon(time))
 }
 

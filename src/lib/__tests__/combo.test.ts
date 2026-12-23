@@ -56,7 +56,7 @@ describe('WISC-R + CPT candidate search', () => {
     const found = findCandidates([], {
       testType: 'WISC-R + CPT',
       startDate: '2027-01-04',
-      facultyPatient: false,
+      doctorRule: 'assistant',
       psychologistFilter: 'all',
       today: TODAY,
       horizonDays: 0,
@@ -72,7 +72,7 @@ describe('WISC-R + CPT candidate search', () => {
     const found = findCandidates([], {
       testType: 'WISC-R + CPT',
       startDate: '2027-01-06',
-      facultyPatient: false,
+      doctorRule: 'assistant',
       psychologistFilter: 'all',
       today: TODAY,
       horizonDays: 0,
@@ -84,7 +84,7 @@ describe('WISC-R + CPT candidate search', () => {
     const found = findCandidates([], {
       testType: 'WISC-R + CPT',
       startDate: '2027-01-05',
-      facultyPatient: false,
+      doctorRule: 'assistant',
       psychologistFilter: 'meryem',
       today: TODAY,
       horizonDays: 0,
@@ -93,19 +93,113 @@ describe('WISC-R + CPT candidate search', () => {
     expect(found.some((item) => item.combo?.wiscTime === '08:30')).toBe(false)
   })
 
-  it('respects the selected start date and faculty toggle', () => {
+  it('respects the selected start date and Dr. Ömer / Dr. Necati rule', () => {
     const found = findCandidates([], {
       testType: 'WISC-R + CPT',
       startDate: '2027-01-07',
-      facultyPatient: true,
+      doctorRule: 'omer_necati',
       psychologistFilter: 'all',
       today: TODAY,
       horizonDays: 3,
     })
+    expect(found.length).toBeGreaterThan(0)
     expect(found.every((item) => item.date >= '2027-01-07')).toBe(true)
     expect(found.every((item) => item.date !== '2027-01-08')).toBe(true)
     expect(found.every((item) => (item.combo?.wiscTime ?? '') < '13:00')).toBe(true)
     expect(found.every((item) => (item.combo?.cptTime ?? '') < '13:00')).toBe(true)
+  })
+
+  it('allows assistant combo slots on Friday and in the afternoon', () => {
+    const friday = findCandidates([], {
+      testType: 'WISC-R + CPT',
+      startDate: '2027-01-08',
+      doctorRule: 'assistant',
+      psychologistFilter: 'all',
+      today: TODAY,
+      horizonDays: 0,
+    })
+    expect(friday.length).toBeGreaterThan(0)
+    expect(friday.some((item) => (item.combo?.wiscTime ?? '') >= '13:00')).toBe(true)
+
+    const monday = findCandidates([], {
+      testType: 'WISC-R + CPT',
+      startDate: '2027-01-04',
+      doctorRule: 'assistant',
+      psychologistFilter: 'meryem',
+      today: TODAY,
+      horizonDays: 0,
+    })
+    expect(monday.some((item) => item.combo?.wiscTime === '13:15')).toBe(true)
+    expect(monday.some((item) => item.combo?.cptTime === '14:15')).toBe(true)
+  })
+
+  it('requires both WISC-R and CPT combo slots to be Monday-Thursday mornings for Dr. Ömer / Dr. Necati', () => {
+    const monday = findCandidates([], {
+      testType: 'WISC-R + CPT',
+      startDate: '2027-01-04',
+      doctorRule: 'omer_necati',
+      psychologistFilter: 'all',
+      today: TODAY,
+      horizonDays: 0,
+    })
+    expect(monday.length).toBeGreaterThan(0)
+    expect(monday.every((item) => (item.combo?.wiscTime ?? '') < '13:00')).toBe(true)
+    expect(monday.every((item) => (item.combo?.cptTime ?? '') < '13:00')).toBe(true)
+
+    const tuesday = findCandidates([], {
+      testType: 'WISC-R + CPT',
+      startDate: '2027-01-05',
+      doctorRule: 'omer_necati',
+      psychologistFilter: 'all',
+      today: TODAY,
+      horizonDays: 0,
+    })
+    expect(tuesday).toEqual([])
+
+    const friday = findCandidates([], {
+      testType: 'WISC-R + CPT',
+      startDate: '2027-01-08',
+      doctorRule: 'omer_necati',
+      psychologistFilter: 'all',
+      today: TODAY,
+      horizonDays: 0,
+    })
+    expect(friday).toEqual([])
+  })
+
+  it('blocks only Friday combo slots for Dr. Fatma / Dr. Hurşit and keeps weekday afternoons open', () => {
+    const thursday = findCandidates([], {
+      testType: 'WISC-R + CPT',
+      startDate: '2027-01-07',
+      doctorRule: 'fatma_hursit',
+      psychologistFilter: 'meryem',
+      today: TODAY,
+      horizonDays: 0,
+    })
+    expect(thursday.some((item) => item.combo?.wiscTime === '08:30')).toBe(true)
+    expect(thursday.some((item) => item.combo?.wiscTime === '13:15')).toBe(true)
+    expect(thursday.some((item) => (item.combo?.cptTime ?? '') >= '13:00')).toBe(true)
+
+    const tuesday = findCandidates([], {
+      testType: 'WISC-R + CPT',
+      startDate: '2027-01-05',
+      doctorRule: 'fatma_hursit',
+      psychologistFilter: 'meryem',
+      today: TODAY,
+      horizonDays: 0,
+    })
+    expect(tuesday.length).toBeGreaterThan(0)
+    expect(tuesday.every((item) => (item.combo?.wiscTime ?? '') >= '13:00')).toBe(true)
+
+    const friday = findCandidates([], {
+      testType: 'WISC-R + CPT',
+      startDate: '2027-01-08',
+      doctorRule: 'fatma_hursit',
+      psychologistFilter: 'all',
+      today: TODAY,
+      horizonDays: 0,
+    })
+    expect(friday).toEqual([])
   })
 
   it('skips occupied WISC-R or CPT slots', () => {
@@ -116,7 +210,7 @@ describe('WISC-R + CPT candidate search', () => {
     const found = findCandidates(slots, {
       testType: 'WISC-R + CPT',
       startDate: '2027-01-04',
-      facultyPatient: false,
+      doctorRule: 'assistant',
       psychologistFilter: 'meryem',
       today: TODAY,
       horizonDays: 0,
@@ -133,7 +227,7 @@ describe('WISC-R + CPT ranking and labels', () => {
     const ranked = rankBookings([], {
       testType: 'WISC-R + CPT',
       startDate: '2027-01-04',
-      facultyPatient: false,
+      doctorRule: 'assistant',
       psychologistFilter: 'meryem',
       today: TODAY,
       horizonDays: 0,
@@ -153,7 +247,7 @@ describe('WISC-R + CPT ranking and labels', () => {
     const ranked = rankBookings(slots, {
       testType: 'WISC-R + CPT',
       startDate: '2027-01-04',
-      facultyPatient: false,
+      doctorRule: 'assistant',
       psychologistFilter: 'evrim',
       today: TODAY,
       horizonDays: 0,
@@ -172,7 +266,7 @@ describe('WISC-R + CPT ranking and labels', () => {
     const ranked = rankBookings(slots, {
       testType: 'WISC-R + CPT',
       startDate: '2027-01-04',
-      facultyPatient: false,
+      doctorRule: 'assistant',
       psychologistFilter: 'all',
       today: TODAY,
       horizonDays: 0,

@@ -9,9 +9,21 @@ import {
 } from '../lib/dates'
 import { facultyWiscIvBlocked, formatComboLabel, rankBookings } from '../lib/recommend'
 import { comboGapBadge } from '../lib/schedule'
-import type { PsychologistId, RankedBooking, SlotRecord, TestType, UploadRecord } from '../lib/types'
-import { COMBO_TEST_TYPE, PSYCHOLOGIST_LABELS, PSYCHOLOGISTS, TEST_DURATIONS, TEST_TYPES } from '../lib/types'
+import type { DoctorRule, PsychologistId, RankedBooking, SlotRecord, TestType, UploadRecord } from '../lib/types'
+import { COMBO_TEST_TYPE, DOCTOR_RULES, PSYCHOLOGIST_LABELS, PSYCHOLOGISTS, TEST_DURATIONS, TEST_TYPES } from '../lib/types'
 import { FairnessBar } from './FairnessBar'
+
+const DOCTOR_RULE_LABELS: Record<DoctorRule, string> = {
+  assistant: 'Asistan Hastası',
+  omer_necati: 'Dr. Ömer / Dr. Necati',
+  fatma_hursit: 'Dr. Fatma / Dr. Hurşit',
+}
+
+const DOCTOR_RULE_HELP: Record<DoctorRule, string> = {
+  assistant: 'Asistan hastası.',
+  omer_necati: 'Dr. Ömer ve Dr. Necati hastalarında Cuma ve öğleden sonra slotları kapalıdır.',
+  fatma_hursit: 'Dr. Fatma ve Dr. Hurşit hastalarında yalnızca Cuma günleri kapalıdır; Pzt–Per öğleden sonra açıktır.',
+}
 
 export function FindTab({
   slots,
@@ -26,7 +38,7 @@ export function FindTab({
   const minimum = minStartDate(today)
   const [testType, setTestType] = useState<TestType>('WISC-R')
   const [startDate, setStartDate] = useState(minimum)
-  const [facultyPatient, setFacultyPatient] = useState(false)
+  const [doctorRule, setDoctorRule] = useState<DoctorRule>('assistant')
   const [filter, setFilter] = useState<PsychologistId | 'all'>('all')
   const [busyKey, setBusyKey] = useState('')
   const [message, setMessage] = useState('')
@@ -37,16 +49,16 @@ export function FindTab({
       rankBookings(slots, {
         testType,
         startDate,
-        facultyPatient,
+        doctorRule,
         psychologistFilter: filter,
         today,
       }),
-    [slots, testType, startDate, facultyPatient, filter, today],
+    [slots, testType, startDate, doctorRule, filter, today],
   )
 
   const recommendation = ranked[0]
   const alternatives = ranked.slice(1, 11)
-  const wiscBlocked = facultyWiscIvBlocked(testType, facultyPatient)
+  const wiscBlocked = facultyWiscIvBlocked(testType, doctorRule)
 
   function bookingKey(item: RankedBooking): string {
     if (item.combo) {
@@ -131,15 +143,6 @@ export function FindTab({
           >
             +3 ay
           </button>
-          <button
-            type="button"
-            onClick={() => setFacultyPatient((value) => !value)}
-            className={`rounded-lg px-3 py-2 text-sm ${
-              facultyPatient ? 'bg-amber-600 text-white' : 'bg-slate-100 text-slate-700'
-            }`}
-          >
-            Öğretim Üyesi Hastası — Dr. Ömer, Hurşit, Necati, Fatma
-          </button>
           <label className="text-sm">
             <span className="mb-1 block text-slate-600">Psikolog</span>
             <select
@@ -156,9 +159,23 @@ export function FindTab({
             </select>
           </label>
         </div>
+        <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Hasta türü">
+          {DOCTOR_RULES.map((rule) => (
+            <button
+              key={rule}
+              type="button"
+              onClick={() => setDoctorRule(rule)}
+              className={`rounded-full px-3 py-1.5 text-sm ${
+                doctorRule === rule ? 'bg-amber-600 text-white' : 'bg-slate-100 text-slate-700'
+              }`}
+            >
+              {DOCTOR_RULE_LABELS[rule]}
+            </button>
+          ))}
+        </div>
         <p className="mt-3 text-xs text-slate-500">
-          Varsayılan en erken tarih {formatTurkishDate(minimum)}. Seçilen tarihten itibaren uyumlu slotlar listelenir.
-          {facultyPatient ? ' Öğretim üyesi hastasında Cuma ve öğleden sonra slotları kapalıdır.' : ' Asistan hastası.'}
+          Varsayılan en erken tarih {formatTurkishDate(minimum)}. Seçilen tarihten itibaren uyumlu slotlar listelenir.{' '}
+          {DOCTOR_RULE_HELP[doctorRule]}
           {testType === COMBO_TEST_TYPE
             ? ' WISC-R Meryem, Kübra veya Evrim’e; CPT aynı gün Gülçin’e yazılır. Gülçin’e WISC-R verilmez.'
             : ''}
@@ -169,8 +186,7 @@ export function FindTab({
 
       {wiscBlocked ? (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          WISC-IV yalnızca 13:15–15:15 öğleden sonra uygulanır. Öğretim üyesi hastası seçiliyken öğleden sonra
-          slotları kapalı olduğu için bu test planlanamaz.
+          WISC-IV yalnızca 13:15–15:15 öğleden sonra uygulanır. Dr. Ömer ve Dr. Necati hastalarında öğleden sonra slotları kapalı olduğu için bu test planlanamaz.
         </div>
       ) : null}
 
