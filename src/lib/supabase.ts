@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js'
+import { createClient, type Session } from '@supabase/supabase-js'
 
 const FALLBACK_URL = 'https://yymxcgiiqekawnghnand.supabase.co'
 const FALLBACK_KEY = 'sb_publishable_N-fmNpjsNl5kKPzmqHhB9A_fqo7XMIp'
@@ -13,8 +13,13 @@ export const supabase = createClient(supabaseUrl, supabasePublishableKey, {
     autoRefreshToken: true,
     detectSessionInUrl: false,
     storage: typeof window === 'undefined' ? undefined : window.localStorage,
+    storageKey: 'trp-auth-token',
   },
 })
+
+export function isTrpSession(session: Session | null | undefined): boolean {
+  return Boolean(session?.user?.app_metadata?.app === 'trp')
+}
 
 export function usernameToEmail(username: string): string {
   const trimmed = username.trim()

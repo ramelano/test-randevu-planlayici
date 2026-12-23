@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { supabase, usernameToEmail } from '../lib/supabase'
+import { isTrpSession, supabase, usernameToEmail } from '../lib/supabase'
 
 export function LoginScreen() {
   const [username, setUsername] = useState('')
@@ -12,14 +12,22 @@ export function LoginScreen() {
     setError('')
     setLoading(true)
     const email = usernameToEmail(username)
-    const { error: signInError } = await supabase.auth.signInWithPassword({
+    const { data, error: signInError } = await supabase.auth.signInWithPassword({
       email,
       password,
     })
-    setLoading(false)
     if (signInError) {
+      setLoading(false)
       setError('Giriş başarısız. Kullanıcı adı veya şifreyi kontrol edin.')
+      return
     }
+    if (!isTrpSession(data.session)) {
+      await supabase.auth.signOut({ scope: 'local' })
+      setLoading(false)
+      setError('Bu hesap Test Randevu Planlayıcı yetkisine sahip değil.')
+      return
+    }
+    setLoading(false)
   }
 
   return (
