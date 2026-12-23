@@ -46,6 +46,7 @@ export type ParsedSlot = {
   slot_time: string
   status: SlotStatus
   test_type: StoredTestType | null
+  group_id: string | null
   block_reason: string | null
   note: string | null
 }

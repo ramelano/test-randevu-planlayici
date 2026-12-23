@@ -1,5 +1,5 @@
 import { parseTrDate, normalizeTime } from './dates'
-import { defaultTestForSlot } from './schedule'
+import { bookingTimes, consecutivePair, defaultTestForSlot } from './schedule'
 import type {
   ParsedPdf,
   ParsedSlot,
@@ -7,6 +7,7 @@ import type {
   PsychologistId,
   SlotStatus,
   StoredTestType,
+  TestType,
 } from './types'
 
 const PII_KEYS = [
@@ -262,6 +263,7 @@ export function parseEnlilRow(
     slot_time: slotTime,
     status,
     test_type: testType,
+    group_id: null,
     block_reason: blockReason ? clipReason(blockReason) : null,
     note: extractSlotNote(trimmed),
   }
@@ -295,14 +297,15 @@ export function parseEnlilLines(lines: string[], psychologistHint?: Psychologist
     throw new Error('PDF içinde randevu satırı bulunamadı.')
   }
 
-  const dates = slots.map((slot) => slot.slot_date).sort()
+  const paired = pairGroupIds(slots, psychologist)
+  const dates = paired.map((slot) => slot.slot_date).sort()
   return {
     psychologist,
     date_from: dates[0],
     date_to: dates[dates.length - 1],
-    slots,
-    booked_count: slots.filter((slot) => slot.status === 'booked').length,
-    blocked_count: slots.filter((slot) => slot.status === 'blocked').length,
+    slots: paired,
+    booked_count: paired.filter((slot) => slot.status === 'booked').length,
+    blocked_count: paired.filter((slot) => slot.status === 'blocked').length,
   }
 }
 
@@ -319,55 +322,96 @@ export function assertNoPii(payload: unknown): void {
   }
 }
 
-export function pairGroupIds(slots: ParsedSlot[]): Array<ParsedSlot & { group_id: string | null }> {
-  const result = slots.map((slot) => ({ ...slot, group_id: null as string | null }))
-  const byDate = new Map<string, Array<ParsedSlot & { group_id: string | null }>>()
+function isTwoSlotPdfTest(
+  psychologist: PsychologistId,
+  testType: StoredTestType | null,
+): testType is Extract<TestType, 'WISC-R' | 'Stanford-Binet' | 'WISC-IV'> {
+  if (psychologist === 'gulcin') {
+    return testType === 'WISC-R' || testType === 'Stanford-Binet'
+  }
+  return testType === 'WISC-IV'
+}
+
+function nextPairedSlotTime(
+  psychologist: PsychologistId,
+  date: string,
+  time: string,
+  testType: Extract<TestType, 'WISC-R' | 'Stanford-Binet' | 'WISC-IV'>,
+): string | null {
+  if (psychologist === 'gulcin') {
+    const times = bookingTimes(psychologist, date, time, testType)
+    return times && times.length === 2 ? times[1] : null
+  }
+  const pair = consecutivePair(psychologist, date, time)
+  return pair ? pair[1] : null
+}
+
+function slotLookupKey(date: string, time: string): string {
+  return `${date}|${time}`
+}
+
+function reuseOrCreateGroupId(first: string | null, second: string | null): string {
+  return first ?? second ?? crypto.randomUUID()
+}
+
+export function pairGroupIds(slots: ParsedSlot[], psychologist: PsychologistId): ParsedSlot[] {
+  const result: ParsedSlot[] = slots.map((slot) => ({
+    ...slot,
+    group_id: slot.group_id ?? null,
+  }))
+  const byKey = new Map<string, ParsedSlot>()
   for (const slot of result) {
-    const list = byDate.get(slot.slot_date) ?? []
-    list.push(slot)
-    byDate.set(slot.slot_date, list)
+    byKey.set(slotLookupKey(slot.slot_date, slot.slot_time), slot)
   }
 
-  for (const daySlots of byDate.values()) {
-    const booked = daySlots
-      .filter((slot) => slot.status === 'booked')
+  const dates = [...new Set(result.map((slot) => slot.slot_date))].sort()
+  for (const date of dates) {
+    const consumed = new Set<string>()
+    const booked = result
+      .filter((slot) => slot.slot_date === date && slot.status === 'booked')
       .sort((a, b) => a.slot_time.localeCompare(b.slot_time))
 
-    const wiscIvA = booked.find((slot) => slot.slot_time === '13:15' && slot.test_type === 'WISC-IV')
-    const wiscIvB = booked.find((slot) => slot.slot_time === '14:15' && slot.test_type === 'WISC-IV')
-    if (wiscIvA && wiscIvB) {
-      const group = crypto.randomUUID()
-      wiscIvA.group_id = group
-      wiscIvB.group_id = group
-    }
+    for (const current of booked) {
+      if (consumed.has(current.slot_time)) continue
+      if (!isTwoSlotPdfTest(psychologist, current.test_type)) continue
 
-    for (let i = 0; i < booked.length - 1; i += 1) {
-      const current = booked[i]
-      const next = booked[i + 1]
-      if (current.group_id || next.group_id) continue
-      const pairable =
-        (current.test_type === 'WISC-R' || current.test_type === 'Stanford-Binet') &&
-        current.test_type === next.test_type
-      if (!pairable) continue
-      const consecutiveGulcin =
-        (current.slot_time === '08:30' && next.slot_time === '09:00') ||
-        (current.slot_time === '09:00' && next.slot_time === '09:30') ||
-        (current.slot_time === '09:30' && next.slot_time === '10:00') ||
-        (current.slot_time === '10:00' && next.slot_time === '10:30') ||
-        (current.slot_time === '10:30' && next.slot_time === '11:00') ||
-        (current.slot_time === '13:15' && next.slot_time === '13:45') ||
-        (current.slot_time === '13:45' && next.slot_time === '14:15') ||
-        (current.slot_time === '14:15' && next.slot_time === '14:45') ||
-        (current.slot_time === '14:45' && next.slot_time === '15:15') ||
-        (current.slot_time === '15:15' && next.slot_time === '15:45')
-      if (consecutiveGulcin) {
-        const group = crypto.randomUUID()
+      const nextTime = nextPairedSlotTime(
+        psychologist,
+        date,
+        current.slot_time,
+        current.test_type,
+      )
+      if (!nextTime) continue
+
+      const next = byKey.get(slotLookupKey(date, nextTime))
+      if (!next) {
+        const group = current.group_id ?? crypto.randomUUID()
+        current.group_id = group
+        const created: ParsedSlot = {
+          slot_date: date,
+          slot_time: nextTime,
+          status: 'booked',
+          test_type: current.test_type,
+          group_id: group,
+          block_reason: null,
+          note: current.note,
+        }
+        result.push(created)
+        byKey.set(slotLookupKey(date, nextTime), created)
+        consumed.add(nextTime)
+        continue
+      }
+
+      if (next.status === 'booked' && next.test_type === current.test_type) {
+        const group = reuseOrCreateGroupId(current.group_id, next.group_id)
         current.group_id = group
         next.group_id = group
-        i += 1
+        consumed.add(next.slot_time)
       }
     }
   }
 
-  return result
+  return result.sort((a, b) =>
+    a.slot_date === b.slot_date ? a.slot_time.localeCompare(b.slot_time) : a.slot_date.localeCompare(b.slot_date),
+  )
 }

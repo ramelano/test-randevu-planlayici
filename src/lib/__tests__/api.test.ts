@@ -16,7 +16,7 @@ const parsed: ParsedPdf = {
   psychologist: 'gulcin',
   date_from: '2027-01-04',
   date_to: '2027-01-05',
-  booked_count: 1,
+  booked_count: 2,
   blocked_count: 1,
   slots: [
     {
@@ -24,6 +24,16 @@ const parsed: ParsedPdf = {
       slot_time: '08:30',
       status: 'booked',
       test_type: 'WISC-R',
+      group_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      block_reason: null,
+      note: null,
+    },
+    {
+      slot_date: '2027-01-04',
+      slot_time: '09:00',
+      status: 'booked',
+      test_type: 'WISC-R',
+      group_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
       block_reason: null,
       note: null,
     },
@@ -32,6 +42,7 @@ const parsed: ParsedPdf = {
       slot_time: '13:15',
       status: 'blocked',
       test_type: null,
+      group_id: null,
       block_reason: 'İZİN',
       note: null,
     },
@@ -64,8 +75,18 @@ describe('PDF apply and slot delete RPCs', () => {
 
   it('keeps conflicting manual slots in the RPC payload when requested', () => {
     const rows = buildPdfApplySlots(parsed, [manualKept], 'keep-manual', '2026-12-23T00:00:00.000Z')
-    expect(rows).toHaveLength(3)
-    expect(rows[2]).toMatchObject({
+    expect(rows).toHaveLength(4)
+    expect(rows[0]).toMatchObject({
+      slot_time: '08:30',
+      group_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      source: 'pdf',
+    })
+    expect(rows[1]).toMatchObject({
+      slot_time: '09:00',
+      group_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      source: 'pdf',
+    })
+    expect(rows[3]).toMatchObject({
       psychologist: 'gulcin',
       slot_date: '2027-01-04',
       slot_time: '10:00',
@@ -77,8 +98,9 @@ describe('PDF apply and slot delete RPCs', () => {
 
   it('drops conflicting manual slots when the PDF is authoritative', () => {
     const rows = buildPdfApplySlots(parsed, [manualKept], 'pdf', '2026-12-23T00:00:00.000Z')
-    expect(rows).toHaveLength(2)
+    expect(rows).toHaveLength(3)
     expect(rows.every((row) => row.source === 'pdf')).toBe(true)
+    expect(rows.filter((row) => row.group_id === 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')).toHaveLength(2)
   })
 
   it('saves a parsed PDF through trp_apply_pdf instead of table delete/insert', async () => {
@@ -89,15 +111,22 @@ describe('PDF apply and slot delete RPCs', () => {
       p_psychologist: 'gulcin',
       p_date_from: '2027-01-04',
       p_date_to: '2027-01-05',
-      p_booked_count: 1,
+      p_booked_count: 2,
       p_blocked_count: 1,
     })
-    const slots = rpc.mock.calls[0]?.[1]?.p_slots as Array<{ slot_time: string; source: string }>
+    const slots = rpc.mock.calls[0]?.[1]?.p_slots as Array<{
+      slot_time: string
+      source: string
+      group_id: string | null
+    }>
     expect(slots.map((slot) => `${slot.slot_time}:${slot.source}`)).toEqual([
       '08:30:pdf',
+      '09:00:pdf',
       '13:15:pdf',
       '10:00:manual',
     ])
+    expect(slots[0]?.group_id).toBe('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+    expect(slots[1]?.group_id).toBe('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
   })
 
   it('throws the RPC error when PDF save fails', async () => {
