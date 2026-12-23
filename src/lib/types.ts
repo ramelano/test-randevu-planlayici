@@ -1,9 +1,15 @@
 export const PSYCHOLOGISTS = ['gulcin', 'meryem', 'kubra', 'evrim'] as const
 export type PsychologistId = (typeof PSYCHOLOGISTS)[number]
 
-export const TEST_TYPES = ['WISC-R', 'Stanford-Binet', 'AGTE', 'CPT', 'WISC-IV'] as const
+export const SLOT_TEST_TYPES = ['WISC-R', 'Stanford-Binet', 'AGTE', 'CPT', 'WISC-IV'] as const
+export type SlotTestType = (typeof SLOT_TEST_TYPES)[number]
+
+export const TEST_TYPES = [...SLOT_TEST_TYPES, 'WISC-R + CPT'] as const
 export type TestType = (typeof TEST_TYPES)[number]
-export type StoredTestType = TestType | 'OTHER'
+export type StoredTestType = SlotTestType | 'OTHER'
+
+export const COMBO_TEST_TYPE = 'WISC-R + CPT' as const
+export type ComboTestType = typeof COMBO_TEST_TYPE
 
 export type SlotStatus = 'booked' | 'blocked'
 export type SlotSource = 'pdf' | 'manual'
@@ -54,11 +60,20 @@ export type PdfTextItem = {
   y: number
 }
 
+export type ComboBooking = {
+  wiscPsychologist: PsychologistId
+  wiscTime: string
+  cptTime: string
+  gapMinutes: number
+  wiscFirst: boolean
+}
+
 export type CandidateBooking = {
   psychologist: PsychologistId
   date: string
   times: string[]
   testType: TestType
+  combo?: ComboBooking
 }
 
 export type RankedBooking = CandidateBooking & {
@@ -95,6 +110,10 @@ export const TEST_DURATIONS: Record<TestType, number> = {
   AGTE: 30,
   CPT: 30,
   'WISC-IV': 120,
+  'WISC-R + CPT': 90,
 }
+
+export const WISC_R_CPT_POOL: PsychologistId[] = ['meryem', 'kubra', 'evrim']
+export const TEAM_WISC_R_SLOTS = ['08:30', '10:00', '13:15', '14:15'] as const
 
 export const FAIRNESS_POOL: PsychologistId[] = ['meryem', 'kubra', 'evrim']

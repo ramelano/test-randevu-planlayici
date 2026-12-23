@@ -20,8 +20,9 @@ export function countActiveTests(
     if (slot.slot_date < from) continue
 
     if (slot.group_id) {
-      if (seenGroups.has(slot.group_id)) continue
-      seenGroups.add(slot.group_id)
+      const groupKey = `${slot.psychologist}|${slot.group_id}`
+      if (seenGroups.has(groupKey)) continue
+      seenGroups.add(groupKey)
     }
     count += 1
   }

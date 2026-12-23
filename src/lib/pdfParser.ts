@@ -92,20 +92,64 @@ function detectBlockReason(normalized: string): string | null {
   return null
 }
 
-export function detectTestType(text: string): StoredTestType | null {
-  const normalized = normalizeTr(text).replace(/[^A-Z0-9]+/g, ' ')
-  const compact = normalized.replace(/\s+/g, '')
-  if (compact.includes('WISC4') || compact.includes('WISCIV') || /WISC\s*IV/.test(normalized) || /WISC\s*4/.test(normalized)) {
-    return 'WISC-IV'
+const FALLBACK_MARKERS = ['ALAMAZSA', 'YAPILMAZSA', 'YAPILAMAZSA', 'TAMAMLANMAZSA', 'SAGLANAMAZSA']
+
+function primaryNoteText(normalized: string): string {
+  let cut = normalized.length
+  for (const marker of FALLBACK_MARKERS) {
+    const index = normalized.indexOf(marker)
+    if (index >= 0 && index < cut) cut = index
   }
-  if (
+  return normalized.slice(0, cut).trim()
+}
+
+function isWiscIv(normalized: string, compact: string): boolean {
+  return (
+    compact.includes('WISC4') ||
+    compact.includes('WISCIV') ||
+    /WISC\s*IV/.test(normalized) ||
+    /WISC\s*4/.test(normalized)
+  )
+}
+
+function isWiscR(normalized: string, compact: string): boolean {
+  if (isWiscIv(normalized, compact)) return false
+  return (
     compact.includes('WISCR') ||
+    compact.includes('WSKR') ||
+    compact.includes('WISCAR') ||
+    compact.includes('VISCAR') ||
+    compact.includes('WISCAN') ||
     /WISC\s*R/.test(normalized) ||
-    compact.includes('WISCRDR')
-  ) {
-    return 'WISC-R'
-  }
-  if (normalized.includes('STANFORD')) return 'Stanford-Binet'
+    /WISC\s*AR/.test(normalized) ||
+    /VISC\s*AR/.test(normalized) ||
+    /WISC\s*AN/.test(normalized)
+  )
+}
+
+function isStanfordBinet(normalized: string, compact: string): boolean {
+  return (
+    compact.includes('STANFORD') ||
+    compact.includes('STANFORT') ||
+    compact.includes('STANFOARD') ||
+    compact.includes('STANFOARAD') ||
+    compact.includes('STANDFOARD') ||
+    compact.includes('SANFOARD') ||
+    compact.includes('SATNFOARD') ||
+    compact.includes('STANFOR') ||
+    compact.includes('STANFAORD') ||
+    /\bBINET\b/.test(normalized) ||
+    /\bBINT\b/.test(normalized)
+  )
+}
+
+export function detectTestType(text: string): StoredTestType | null {
+  const normalizedFull = normalizeTr(text).replace(/[^A-Z0-9]+/g, ' ')
+  const normalized = primaryNoteText(normalizedFull)
+  const compact = normalized.replace(/\s+/g, '')
+  if (isWiscIv(normalized, compact)) return 'WISC-IV'
+  if (isWiscR(normalized, compact)) return 'WISC-R'
+  if (isStanfordBinet(normalized, compact)) return 'Stanford-Binet'
   if (normalized.includes('AGTE')) return 'AGTE'
   if (/\bCPT\b/.test(normalized) || compact.includes('CPT')) return 'CPT'
   return null

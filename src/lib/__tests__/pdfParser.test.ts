@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   detectPsychologist,
+  detectTestType,
   groupTextItems,
   parseEnlilLines,
   parseEnlilRow,
@@ -23,7 +24,7 @@ function fakeRow(parts: {
     parts.end ?? '09:00',
     'MUAYENE',
     parts.fileNo ?? 'DN-0001',
-    parts.patient ?? 'AYSE YILMAZ',
+    parts.patient ?? 'ANONIM KAYIT',
     parts.gender ?? 'K',
     'Otomasyon',
     parts.note ?? '',
@@ -82,7 +83,7 @@ describe('Enlil PDF parser', () => {
     expect(parsed.slots[7]).toMatchObject({ test_type: 'AGTE' })
 
     const json = JSON.stringify(parsed)
-    expect(json).not.toMatch(/AYSE|YILMAZ|DN-0001|hasta|patient|cinsiyet|gender|dosya/i)
+    expect(json).not.toMatch(/ANONIM|KAYIT|DN-0001|hasta|patient|cinsiyet|gender|dosya/i)
     for (const slot of parsed.slots) {
       expect(Object.keys(slot).sort()).toEqual(
         ['block_reason', 'slot_date', 'slot_time', 'status', 'test_type'].sort(),
@@ -94,5 +95,62 @@ describe('Enlil PDF parser', () => {
     const row = parseEnlilRow(fakeRow({ start: '8:30', note: 'KAPALI KK' }), 'meryem')
     expect(row?.slot_time).toBe('08:30')
     expect(parseEnlilRow('PSİKOLOG MERYEM SUNAY', 'meryem')).toBeNull()
+  })
+})
+
+describe('Enlil test classifier typos and fallbacks', () => {
+  it('classifies by the primary test before fallback phrases', () => {
+    expect(detectTestType('STANFOARD ALAMAZSA AGTE DR NOT')).toBe('Stanford-Binet')
+    expect(detectTestType('STANFOR DR NOT (YAPILAMAZSA AGTE)')).toBe('Stanford-Binet')
+    expect(detectTestType('WISCR ALAMAZSA AGTE DR NOT')).toBe('WISC-R')
+    expect(detectTestType('WİSC-R DR NOT (KARŞIKLIK SAĞLANAMAZSA AGTE)')).toBe('WISC-R')
+    expect(detectTestType('WISCR ALAMAZSA STANFAORD DR NOT')).toBe('WISC-R')
+    expect(detectTestType('AGTE YAPILMAZSA WISCR')).toBe('AGTE')
+    expect(detectTestType('CPT TAMAMLANMAZSA AGTE')).toBe('CPT')
+  })
+
+  it('recognizes WISC-R typo variants', () => {
+    for (const note of [
+      'WISC-R',
+      'WISCR',
+      'WISC R',
+      'WISC-RDR',
+      'WSKR',
+      'WİSCAR',
+      'WISCAR',
+      'VİSCAR',
+      'VISCAR',
+      'WİSCAN',
+      'WISCAN',
+    ]) {
+      expect(detectTestType(`${note} DR NOT`)).toBe('WISC-R')
+    }
+  })
+
+  it('recognizes Stanford-Binet typo variants', () => {
+    for (const note of [
+      'STANFORD',
+      'STANFORT',
+      'STANFOARD',
+      'STANFOARAD',
+      'STANDFOARD',
+      'SANFOARD',
+      'SATNFOARD',
+      'STANFOR',
+      'STANFAORD',
+      'BİNET',
+      'BINET',
+      'BİNT',
+      'BINT',
+    ]) {
+      expect(detectTestType(`${note} DR NOT`)).toBe('Stanford-Binet')
+    }
+  })
+
+  it('recognizes WISC-IV variants and single-line WISC-R + CPT notes', () => {
+    for (const note of ['WISC-IV', 'WISC IV', 'WISC4', 'WISC 4', 'WİSC4', 'WİSC 4']) {
+      expect(detectTestType(`${note} DR NOT`)).toBe('WISC-IV')
+    }
+    expect(detectTestType('WİSC-R + CPT DR NOT')).toBe('WISC-R')
   })
 })
