@@ -3,9 +3,10 @@ import { CalendarTab } from './components/CalendarTab'
 import { FindTab } from './components/FindTab'
 import { LoginScreen } from './components/LoginScreen'
 import { PdfTab } from './components/PdfTab'
+import type { Session } from '@supabase/supabase-js'
 import { fetchSlots, fetchUploads } from './lib/api'
 import { formatErrorMessage } from './lib/errors'
-import { supabase } from './lib/supabase'
+import { isTrpSession, supabase } from './lib/supabase'
 import type { SlotRecord, UploadRecord } from './lib/types'
 
 type Tab = 'find' | 'calendar' | 'pdf'
@@ -26,13 +27,23 @@ export default function App() {
 
   useEffect(() => {
     let active = true
+
+    const applySession = (session: Session | null) => {
+      if (session && !isTrpSession(session)) {
+        void supabase.auth.signOut({ scope: 'local' })
+        setSignedIn(false)
+        return
+      }
+      setSignedIn(isTrpSession(session))
+    }
+
     supabase.auth.getSession().then(({ data }) => {
       if (!active) return
-      setSignedIn(Boolean(data.session))
+      applySession(data.session)
       setReady(true)
     })
     const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSignedIn(Boolean(session))
+      applySession(session)
     })
     return () => {
       active = false
@@ -41,7 +52,12 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    if (!signedIn) return
+    if (!signedIn) {
+      setError('')
+      setSlots([])
+      setUploads([])
+      return
+    }
     reload().catch((caught) =>
       setError(formatErrorMessage(caught, 'Kayıtlar yüklenemedi. Yetkinizi kontrol edin.')),
     )
