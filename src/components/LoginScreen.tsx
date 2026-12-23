@@ -72,7 +72,7 @@ export function LoginScreen() {
         <button
           type="submit"
           disabled={loading}
-          className="mt-6 w-full rounded-lg bg-teal-700 px-4 py-2.5 font-medium text-white hover:bg-teal-800 disabled:opacity-60"
+          className="btn btn-primary mt-6 w-full py-2.5"
         >
           {loading ? 'Giriş yapılıyor…' : 'Giriş Yap'}
         </button>

@@ -151,10 +151,11 @@ export function PdfTab({
             <label
               onDragOver={(event) => event.preventDefault()}
               onDrop={(event) => onDrop(psychologist, event)}
-              className="mt-3 flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-teal-300 bg-slate-50 px-4 py-8 text-center"
+              className="file-drop"
             >
-              <p className="text-sm font-medium">Enlil PDF dosyasını sürükleyin veya seçin</p>
-              <p className="mt-1 text-xs text-slate-500">Ayrıştırma yalnızca tarayıcıda yapılır</p>
+              <p className="text-sm font-semibold text-slate-800">Enlil PDF dosyasını sürükleyin veya seçin</p>
+              <p className="mt-1 text-xs text-slate-600">Ayrıştırma yalnızca tarayıcıda yapılır</p>
+              <span className="file-drop-action">PDF seç</span>
               <input
                 type="file"
                 accept="application/pdf,.pdf"
@@ -193,16 +194,14 @@ export function PdfTab({
                     <div className="mt-2 flex flex-col gap-2">
                       <button
                         type="button"
-                        className={`rounded-lg px-3 py-2 text-left ${card.mode === 'pdf' ? 'bg-amber-700 text-white' : 'bg-white'}`}
+                        className={`btn-choice ${card.mode === 'pdf' ? 'btn-choice-active' : ''}`}
                         onClick={() => patchCard(psychologist, { mode: 'pdf' })}
                       >
                         PDF’i esas al (elle işaretlileri temizle)
                       </button>
                       <button
                         type="button"
-                        className={`rounded-lg px-3 py-2 text-left ${
-                          card.mode === 'keep-manual' ? 'bg-amber-700 text-white' : 'bg-white'
-                        }`}
+                        className={`btn-choice ${card.mode === 'keep-manual' ? 'btn-choice-active' : ''}`}
                         onClick={() => patchCard(psychologist, { mode: 'keep-manual' })}
                       >
                         PDF’i uygula, elle işaretlileri koru
@@ -215,7 +214,7 @@ export function PdfTab({
                   type="button"
                   disabled={card.busy || Boolean(card.mismatch)}
                   onClick={() => void confirm(psychologist)}
-                  className="mt-3 rounded-lg bg-teal-700 px-4 py-2 text-sm text-white disabled:cursor-not-allowed disabled:bg-slate-300"
+                  className="btn btn-primary mt-3"
                 >
                   Onayla ve kaydet
                 </button>

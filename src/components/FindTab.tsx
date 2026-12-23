@@ -106,9 +106,7 @@ export function FindTab({
               key={type}
               type="button"
               onClick={() => setTestType(type)}
-              className={`rounded-full px-3 py-1.5 text-sm ${
-                testType === type ? 'bg-teal-700 text-white' : 'bg-slate-100 text-slate-700'
-              }`}
+              className={`btn-toggle ${testType === type ? 'btn-toggle-active' : ''}`}
             >
               {type} · {TEST_DURATIONS[type]} dk
             </button>
@@ -126,19 +124,19 @@ export function FindTab({
               className="rounded-lg border border-slate-300 px-3 py-2"
             />
           </label>
-          <button type="button" className="rounded-lg bg-slate-100 px-3 py-2 text-sm" onClick={() => setStartDate(minimum)}>
+          <button type="button" className="btn btn-secondary" onClick={() => setStartDate(minimum)}>
             +11 gün
           </button>
           <button
             type="button"
-            className="rounded-lg bg-slate-100 px-3 py-2 text-sm"
+            className="btn btn-secondary"
             onClick={() => setStartDate(addMonthsIso(today, 1))}
           >
             +1 ay
           </button>
           <button
             type="button"
-            className="rounded-lg bg-slate-100 px-3 py-2 text-sm"
+            className="btn btn-secondary"
             onClick={() => setStartDate(addMonthsIso(today, 3))}
           >
             +3 ay
@@ -165,9 +163,7 @@ export function FindTab({
               key={rule}
               type="button"
               onClick={() => setDoctorRule(rule)}
-              className={`rounded-full px-3 py-1.5 text-sm ${
-                doctorRule === rule ? 'bg-amber-600 text-white' : 'bg-slate-100 text-slate-700'
-              }`}
+              className={`btn-toggle ${doctorRule === rule ? 'btn-toggle-amber-active' : ''}`}
             >
               {DOCTOR_RULE_LABELS[rule]}
             </button>
@@ -217,7 +213,7 @@ export function FindTab({
             type="button"
             disabled={busyKey !== ''}
             onClick={() => markGiven(recommendation)}
-            className="mt-4 rounded-lg bg-teal-700 px-4 py-2 font-medium text-white hover:bg-teal-800"
+            className="btn btn-primary mt-4"
           >
             Verildi İşaretle
           </button>
@@ -257,7 +253,7 @@ export function FindTab({
                     type="button"
                     disabled={busyKey !== ''}
                     onClick={() => markGiven(item)}
-                    className="rounded-lg bg-teal-700 px-3 py-1.5 text-sm text-white"
+                    className="btn btn-primary px-3 py-1.5"
                   >
                     Verildi
                   </button>
