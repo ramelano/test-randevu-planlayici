@@ -1,5 +1,6 @@
 import { supabase } from './supabase'
 import { pairGroupIds } from './pdfParser'
+import { comboBookingRows } from './schedule'
 import type {
   ParsedPdf,
   PsychologistId,
@@ -32,6 +33,9 @@ export async function bookSlots(params: {
   times: string[]
   testType: TestType
 }): Promise<void> {
+  if (params.testType === 'WISC-R + CPT') {
+    throw new Error('WISC-R + CPT eşleşmesi ayrı kaydedilmelidir.')
+  }
   const groupId = params.times.length > 1 ? crypto.randomUUID() : null
   const rows = params.times.map((time) => ({
     psychologist: params.psychologist,
@@ -44,6 +48,20 @@ export async function bookSlots(params: {
     source: 'manual' as const,
     updated_at: new Date().toISOString(),
   }))
+  const { error } = await supabase.from('trp_slots').insert(rows)
+  if (error) throw error
+}
+
+export async function bookComboSlots(params: {
+  wiscPsychologist: PsychologistId
+  date: string
+  wiscTime: string
+  cptTime: string
+}): Promise<void> {
+  const rows = comboBookingRows({
+    ...params,
+    groupId: crypto.randomUUID(),
+  })
   const { error } = await supabase.from('trp_slots').insert(rows)
   if (error) throw error
 }

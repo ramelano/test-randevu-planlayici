@@ -15,6 +15,7 @@ import {
   compatibleTestsForSlot,
   halfDaySlots,
   occupancyKey,
+  pairedGroupSlots,
   slotsForPsychologist,
 } from '../lib/schedule'
 import type { PsychologistId, SlotRecord, TestType } from '../lib/types'
@@ -252,12 +253,37 @@ export function CalendarTab({
                   {PSYCHOLOGIST_LABELS[modal.slot.psychologist]} · {formatTurkishShort(modal.slot.slot_date)} ·{' '}
                   {modal.slot.slot_time} · {modal.slot.test_type}
                 </p>
+                {(() => {
+                  const pair = pairedGroupSlots(slots, modal.slot)
+                  if (pair.length < 2) return null
+                  const ordered = [...pair].sort((a, b) => a.slot_time.localeCompare(b.slot_time))
+                  return (
+                    <div className="mt-3 rounded-xl bg-sky-50 p-3 text-sm text-sky-950">
+                      <p className="font-medium">Eşleşmiş randevu</p>
+                      <ul className="mt-1 space-y-1">
+                        {ordered.map((item) => (
+                          <li key={`${item.psychologist}|${item.slot_time}`}>
+                            {item.slot_time} {item.test_type} ({PSYCHOLOGIST_LABELS[item.psychologist]})
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="mt-2">İptal edilirse her iki slot da boşa çekilir.</p>
+                    </div>
+                  )
+                })()}
                 <button
                   type="button"
                   className="mt-4 rounded-lg bg-rose-700 px-3 py-2 text-sm text-white"
                   onClick={async () => {
+                    const pair = pairedGroupSlots(slots, modal.slot)
+                    if (pair.length > 1) {
+                      const confirmed = window.confirm(
+                        'Bu randevu eşleşmiş iki slottan oluşur. İptal edilirse her iki slot da boşa çekilecektir. Devam etmek istiyor musunuz?',
+                      )
+                      if (!confirmed) return
+                    }
                     await cancelBooking(modal.slot)
-                    await refresh('Slot boşa çekildi.')
+                    await refresh(pair.length > 1 ? 'Eşleşmiş slotlar boşa çekildi.' : 'Slot boşa çekildi.')
                   }}
                 >
                   Boşa Çek
@@ -275,8 +301,15 @@ export function CalendarTab({
                   type="button"
                   className="mt-4 rounded-lg bg-slate-800 px-3 py-2 text-sm text-white"
                   onClick={async () => {
+                    const pair = pairedGroupSlots(slots, modal.slot)
+                    if (pair.length > 1) {
+                      const confirmed = window.confirm(
+                        'Bu kayıt eşleşmiş slotlarla bağlıdır. İptal edilirse her iki slot da boşa çekilecektir. Devam etmek istiyor musunuz?',
+                      )
+                      if (!confirmed) return
+                    }
                     await clearSlot(modal.slot)
-                    await refresh('Blok kaldırıldı.')
+                    await refresh(pair.length > 1 ? 'Eşleşmiş slotlar boşa çekildi.' : 'Blok kaldırıldı.')
                   }}
                 >
                   Boşa Çek

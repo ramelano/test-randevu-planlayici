@@ -74,6 +74,17 @@ describe('fairness load', () => {
     expect(loadByPsychologist(slots, today).meryem).toBe(1)
   })
 
+  it('counts a cross-psychologist WISC-R + CPT group as one test for each psychologist', () => {
+    const group = '33333333-3333-3333-3333-333333333333'
+    const slots = [
+      booked('meryem', '2027-01-18', '10:00', { test_type: 'WISC-R', group_id: group }),
+      booked('gulcin', '2027-01-18', '11:00', { test_type: 'CPT', group_id: group }),
+    ]
+    expect(countActiveTests(slots, 'meryem', today)).toBe(1)
+    expect(countActiveTests(slots, 'gulcin', today)).toBe(1)
+    expect(loadByPsychologist(slots, today)).toMatchObject({ meryem: 1, gulcin: 1, kubra: 0, evrim: 0 })
+  })
+
   it('prefers the lower-load psychologist on the same earliest date', () => {
     const slots = [
       booked('meryem', '2026-12-20', '08:30'),
