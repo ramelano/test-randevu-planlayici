@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { blockSlots, bookSlots, cancelBooking, clearSlot } from '../lib/api'
+import { formatErrorMessage } from '../lib/errors'
 import {
   addDaysIso,
   formatTurkishDate,
@@ -41,6 +42,7 @@ export function CalendarTab({
   const [reason, setReason] = useState('İZİN')
   const [scope, setScope] = useState<'slot' | 'morning' | 'afternoon' | 'day'>('slot')
   const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
   const occupancy = useMemo(() => buildOccupancy(slots), [slots])
   const days = [0, 1, 2, 3, 4].map((offset) => addDaysIso(weekStart, offset))
   const visible = psychologist === 'all' ? PSYCHOLOGISTS : [psychologist]
@@ -48,7 +50,19 @@ export function CalendarTab({
   async function refresh(text: string) {
     await onChanged()
     setModal(null)
+    setError('')
     setMessage(text)
+  }
+
+  async function runAction(action: () => Promise<void>, success: string, fallback: string) {
+    setError('')
+    try {
+      await action()
+      await refresh(success)
+    } catch (caught) {
+      setMessage('')
+      setError(formatErrorMessage(caught, fallback))
+    }
   }
 
   return (
@@ -96,6 +110,7 @@ export function CalendarTab({
       </div>
 
       {message ? <p className="text-sm text-teal-800">{message}</p> : null}
+      {error ? <p className="text-sm text-rose-700">{error}</p> : null}
 
       <div className="space-y-6">
         {visible.map((id) => (
@@ -179,13 +194,17 @@ export function CalendarTab({
                           setMessage('Eşleşen slotlardan biri dolu.')
                           return
                         }
-                        await bookSlots({
-                          psychologist: modal.psychologist,
-                          date: modal.date,
-                          times,
-                          testType: test as TestType,
-                        })
-                        await refresh('Randevu verildi.')
+                        await runAction(
+                          () =>
+                            bookSlots({
+                              psychologist: modal.psychologist,
+                              date: modal.date,
+                              times,
+                              testType: test as TestType,
+                            }),
+                          'Randevu verildi.',
+                          'Randevu kaydedilemedi.',
+                        )
                       }}
                     >
                       {test}
@@ -232,13 +251,17 @@ export function CalendarTab({
                         : scope === 'day'
                           ? slotsForPsychologist(modal.psychologist, modal.date)
                           : halfDaySlots(modal.psychologist, modal.date, scope)
-                    await blockSlots({
-                      psychologist: modal.psychologist,
-                      date: modal.date,
-                      times,
-                      reason,
-                    })
-                    await refresh('İzin / kapalı kaydedildi.')
+                    await runAction(
+                      () =>
+                        blockSlots({
+                          psychologist: modal.psychologist,
+                          date: modal.date,
+                          times,
+                          reason,
+                        }),
+                      'İzin / kapalı kaydedildi.',
+                      'İzin / kapalı kaydedilemedi.',
+                    )
                   }}
                 >
                   İzin / Kapalı Ekle
@@ -282,8 +305,11 @@ export function CalendarTab({
                       )
                       if (!confirmed) return
                     }
-                    await cancelBooking(modal.slot)
-                    await refresh(pair.length > 1 ? 'Eşleşmiş slotlar boşa çekildi.' : 'Slot boşa çekildi.')
+                    await runAction(
+                      () => cancelBooking(modal.slot),
+                      pair.length > 1 ? 'Eşleşmiş slotlar boşa çekildi.' : 'Slot boşa çekildi.',
+                      'Slot boşa çekilemedi.',
+                    )
                   }}
                 >
                   Boşa Çek
@@ -308,8 +334,11 @@ export function CalendarTab({
                       )
                       if (!confirmed) return
                     }
-                    await clearSlot(modal.slot)
-                    await refresh(pair.length > 1 ? 'Eşleşmiş slotlar boşa çekildi.' : 'Blok kaldırıldı.')
+                    await runAction(
+                      () => clearSlot(modal.slot),
+                      pair.length > 1 ? 'Eşleşmiş slotlar boşa çekildi.' : 'Blok kaldırıldı.',
+                      'Blok kaldırılamadı.',
+                    )
                   }}
                 >
                   Boşa Çek

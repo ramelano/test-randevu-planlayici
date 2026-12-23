@@ -1,6 +1,7 @@
 import { useState, type DragEvent } from 'react'
 import { applyParsedPdf, findManualConflicts } from '../lib/api'
 import { formatTurkishShort } from '../lib/dates'
+import { formatErrorMessage } from '../lib/errors'
 import type { ParsedPdf, SlotRecord } from '../lib/types'
 import { PSYCHOLOGIST_LABELS } from '../lib/types'
 
@@ -44,7 +45,7 @@ export function PdfTab({
       setPreviews(next)
       setModeByIndex({})
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'PDF okunamadı.')
+      setError(formatErrorMessage(caught, 'PDF okunamadı.'))
     } finally {
       setBusy(false)
     }
@@ -68,8 +69,8 @@ export function PdfTab({
       await applyParsedPdf(preview.parsed, slots, mode)
       await onChanged()
       setPreviews((current) => current.filter((_, itemIndex) => itemIndex !== index))
-    } catch {
-      setError('PDF kaydedilemedi.')
+    } catch (caught) {
+      setError(formatErrorMessage(caught, 'PDF kaydedilemedi.'))
     } finally {
       setBusy(false)
     }

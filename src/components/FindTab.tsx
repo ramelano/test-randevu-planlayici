@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { bookComboSlots, bookSlots } from '../lib/api'
+import { formatErrorMessage } from '../lib/errors'
 import {
   addMonthsIso,
   formatTurkishDate,
@@ -29,6 +30,7 @@ export function FindTab({
   const [filter, setFilter] = useState<PsychologistId | 'all'>('all')
   const [busyKey, setBusyKey] = useState('')
   const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
 
   const ranked = useMemo(
     () =>
@@ -57,6 +59,7 @@ export function FindTab({
     const key = bookingKey(item)
     setBusyKey(key)
     setMessage('')
+    setError('')
     try {
       if (item.combo) {
         await bookComboSlots({
@@ -75,8 +78,8 @@ export function FindTab({
       }
       await onChanged()
       setMessage('Randevu verildi olarak işaretlendi.')
-    } catch {
-      setMessage('Kayıt sırasında hata oluştu. Slot dolu olabilir.')
+    } catch (caught) {
+      setError(formatErrorMessage(caught, 'Kayıt sırasında hata oluştu. Slot dolu olabilir.'))
     } finally {
       setBusyKey('')
     }
@@ -172,6 +175,7 @@ export function FindTab({
       ) : null}
 
       {message ? <p className="text-sm text-teal-800">{message}</p> : null}
+      {error ? <p className="text-sm text-rose-700">{error}</p> : null}
 
       {recommendation && !wiscBlocked ? (
         <article className="rounded-2xl border-2 border-teal-600 bg-white p-5 shadow-sm">
