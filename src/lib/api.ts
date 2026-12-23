@@ -9,6 +9,18 @@ import type {
   UploadRecord,
 } from './types'
 
+export type PdfSlotInsert = {
+  psychologist: PsychologistId
+  slot_date: string
+  slot_time: string
+  status: SlotRecord['status']
+  test_type: SlotRecord['test_type']
+  group_id: string | null
+  block_reason: string | null
+  source: SlotRecord['source']
+  updated_at: string
+}
+
 export async function fetchSlots(): Promise<SlotRecord[]> {
   const { data, error } = await supabase
     .from('trp_slots')
@@ -67,17 +79,12 @@ export async function bookComboSlots(params: {
 }
 
 export async function cancelBooking(slot: SlotRecord): Promise<void> {
-  if (slot.group_id) {
-    const { error } = await supabase.from('trp_slots').delete().eq('group_id', slot.group_id)
-    if (error) throw error
-    return
-  }
-  const { error } = await supabase
-    .from('trp_slots')
-    .delete()
-    .eq('psychologist', slot.psychologist)
-    .eq('slot_date', slot.slot_date)
-    .eq('slot_time', slot.slot_time)
+  const { error } = await supabase.rpc('trp_delete_slot', {
+    p_psychologist: slot.psychologist,
+    p_slot_date: slot.slot_date,
+    p_slot_time: slot.slot_time,
+    p_group_id: slot.group_id ?? null,
+  })
   if (error) throw error
 }
 
@@ -132,11 +139,12 @@ export function findManualConflicts(
     .map((slot) => ({ slot_date: slot.slot_date, slot_time: slot.slot_time }))
 }
 
-export async function applyParsedPdf(
+export function buildPdfApplySlots(
   parsed: ParsedPdf,
   existing: SlotRecord[],
   mode: 'pdf' | 'keep-manual',
-): Promise<void> {
+  updatedAt = new Date().toISOString(),
+): PdfSlotInsert[] {
   const conflicts = mode === 'keep-manual' ? findManualConflicts(existing, parsed) : []
   const kept = existing.filter(
     (slot) =>
@@ -146,16 +154,8 @@ export async function applyParsedPdf(
       ),
   )
 
-  const { error: deleteError } = await supabase
-    .from('trp_slots')
-    .delete()
-    .eq('psychologist', parsed.psychologist)
-    .gte('slot_date', parsed.date_from)
-    .lte('slot_date', parsed.date_to)
-  if (deleteError) throw deleteError
-
   const paired = pairGroupIds(parsed.slots)
-  const insertRows = [
+  return [
     ...paired.map((slot) => ({
       psychologist: parsed.psychologist,
       slot_date: slot.slot_date,
@@ -165,7 +165,7 @@ export async function applyParsedPdf(
       group_id: slot.group_id,
       block_reason: slot.block_reason,
       source: 'pdf' as const,
-      updated_at: new Date().toISOString(),
+      updated_at: updatedAt,
     })),
     ...kept.map((slot) => ({
       psychologist: slot.psychologist,
@@ -176,23 +176,26 @@ export async function applyParsedPdf(
       group_id: slot.group_id,
       block_reason: slot.block_reason,
       source: 'manual' as const,
-      updated_at: new Date().toISOString(),
+      updated_at: updatedAt,
     })),
   ]
+}
 
-  if (insertRows.length > 0) {
-    const { error: insertError } = await supabase.from('trp_slots').insert(insertRows)
-    if (insertError) throw insertError
-  }
-
-  const { error: uploadError } = await supabase.from('trp_uploads').insert({
-    psychologist: parsed.psychologist,
-    date_from: parsed.date_from,
-    date_to: parsed.date_to,
-    booked_count: parsed.booked_count,
-    blocked_count: parsed.blocked_count,
+export async function applyParsedPdf(
+  parsed: ParsedPdf,
+  existing: SlotRecord[],
+  mode: 'pdf' | 'keep-manual',
+): Promise<void> {
+  const insertRows = buildPdfApplySlots(parsed, existing, mode)
+  const { error } = await supabase.rpc('trp_apply_pdf', {
+    p_psychologist: parsed.psychologist,
+    p_date_from: parsed.date_from,
+    p_date_to: parsed.date_to,
+    p_booked_count: parsed.booked_count,
+    p_blocked_count: parsed.blocked_count,
+    p_slots: insertRows,
   })
-  if (uploadError) throw uploadError
+  if (error) throw error
 }
 
 export function latestUploadByPsychologist(

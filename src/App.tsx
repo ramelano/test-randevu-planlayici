@@ -4,6 +4,7 @@ import { FindTab } from './components/FindTab'
 import { LoginScreen } from './components/LoginScreen'
 import { PdfTab } from './components/PdfTab'
 import { fetchSlots, fetchUploads } from './lib/api'
+import { formatErrorMessage } from './lib/errors'
 import { supabase } from './lib/supabase'
 import type { SlotRecord, UploadRecord } from './lib/types'
 
@@ -41,7 +42,9 @@ export default function App() {
 
   useEffect(() => {
     if (!signedIn) return
-    reload().catch(() => setError('Kayıtlar yüklenemedi. Yetkinizi kontrol edin.'))
+    reload().catch((caught) =>
+      setError(formatErrorMessage(caught, 'Kayıtlar yüklenemedi. Yetkinizi kontrol edin.')),
+    )
   }, [signedIn, reload])
 
   if (!ready) {
