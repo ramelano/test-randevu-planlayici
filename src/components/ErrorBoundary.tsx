@@ -31,7 +31,7 @@ export class ErrorBoundary extends Component<Props, State> {
             </p>
             <button
               type="button"
-              className="mt-6 rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white"
+              className="btn btn-primary mt-6"
               onClick={() => window.location.reload()}
             >
               Sayfayı Yenile

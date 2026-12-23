@@ -113,15 +113,15 @@ export function CalendarTab({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="rounded-lg bg-white px-3 py-2 text-sm" onClick={() => setWeekStart(addDaysIso(weekStart, -7))}>
+        <button type="button" className="btn btn-secondary" onClick={() => setWeekStart(addDaysIso(weekStart, -7))}>
           Önceki hafta
         </button>
-        <button type="button" className="rounded-lg bg-white px-3 py-2 text-sm" onClick={() => setWeekStart(mondayOfWeek(today))}>
+        <button type="button" className="btn btn-secondary" onClick={() => setWeekStart(mondayOfWeek(today))}>
           Bugün
         </button>
         <button
           type="button"
-          className="rounded-lg bg-white px-3 py-2 text-sm"
+          className="btn btn-secondary"
           onClick={() => {
             let date = minStartDate(today)
             while (isWeekend(date)) date = addDaysIso(date, 1)
@@ -130,14 +130,14 @@ export function CalendarTab({
         >
           +11g
         </button>
-        <button type="button" className="rounded-lg bg-white px-3 py-2 text-sm" onClick={() => setWeekStart(addDaysIso(weekStart, 7))}>
+        <button type="button" className="btn btn-secondary" onClick={() => setWeekStart(addDaysIso(weekStart, 7))}>
           Sonraki hafta
         </button>
         <div className="ml-auto flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => setPsychologist('all')}
-            className={`rounded-full px-3 py-1.5 text-sm ${psychologist === 'all' ? 'bg-teal-700 text-white' : 'bg-white'}`}
+            className={`btn-toggle ${psychologist === 'all' ? 'btn-toggle-active' : ''}`}
           >
             Karşılaştır
           </button>
@@ -146,7 +146,7 @@ export function CalendarTab({
               key={id}
               type="button"
               onClick={() => setPsychologist(id)}
-              className={`rounded-full px-3 py-1.5 text-sm ${psychologist === id ? 'bg-teal-700 text-white' : 'bg-white'}`}
+              className={`btn-toggle ${psychologist === id ? 'btn-toggle-active' : ''}`}
             >
               {PSYCHOLOGIST_LABELS[id]}
             </button>
@@ -175,10 +175,10 @@ export function CalendarTab({
                           const record = occupancy.get(occupancyKey(id, date, time))
                           const note = slotNote(record)
                           const color = !record
-                            ? 'bg-emerald-100 text-emerald-900'
+                            ? 'slot-free'
                             : record.status === 'booked'
-                              ? 'bg-sky-100 text-sky-900'
-                              : 'bg-amber-100 text-amber-950'
+                              ? 'slot-booked'
+                              : 'slot-blocked'
                           const bookedLabel = record?.test_type ? `${record.test_type} · Dolu` : 'Dolu'
                           return (
                             <button
@@ -190,7 +190,7 @@ export function CalendarTab({
                                 else if (record.status === 'booked') openBooked(record)
                                 else openBlocked(record)
                               }}
-                              className={`group relative block w-full rounded-md px-2 py-1 text-left text-xs ${color}`}
+                              className={`group slot-btn ${color}`}
                             >
                               <span className="font-medium">{time}</span>
                               {record?.status === 'booked' ? (
@@ -245,7 +245,7 @@ export function CalendarTab({
                     <button
                       key={test}
                       type="button"
-                      className="rounded-lg bg-teal-700 px-3 py-1.5 text-sm text-white"
+                      className="btn btn-primary px-3 py-1.5"
                       onClick={async () => {
                         const times = bookingTimes(modal.psychologist, modal.date, modal.time, test)
                         if (!times) return
@@ -293,7 +293,7 @@ export function CalendarTab({
                       key={value}
                       type="button"
                       onClick={() => setScope(value)}
-                      className={`rounded-lg px-3 py-1.5 text-sm ${scope === value ? 'bg-slate-800 text-white' : 'bg-slate-100'}`}
+                      className={`btn-toggle ${scope === value ? 'btn-toggle-dark-active' : ''}`}
                     >
                       {label}
                     </button>
@@ -307,7 +307,7 @@ export function CalendarTab({
                 />
                 <button
                   type="button"
-                  className="mt-3 rounded-lg bg-amber-700 px-3 py-2 text-sm text-white"
+                  className="btn btn-warning mt-3"
                   onClick={async () => {
                     const times =
                       scope === 'slot'
@@ -386,7 +386,7 @@ export function CalendarTab({
                 <div className="mt-4 flex flex-wrap gap-2">
                   <button
                     type="button"
-                    className="rounded-lg bg-teal-700 px-3 py-2 text-sm text-white"
+                    className="btn btn-primary"
                     onClick={async () => {
                       await runAction(
                         () =>
@@ -403,7 +403,7 @@ export function CalendarTab({
                   </button>
                   <button
                     type="button"
-                    className="rounded-lg bg-rose-700 px-3 py-2 text-sm text-white"
+                    className="btn btn-danger"
                     onClick={async () => {
                       const pair = pairedGroupSlots(slots, modal.slot)
                       if (pair.length > 1) {
@@ -454,7 +454,7 @@ export function CalendarTab({
                 <div className="mt-4 flex flex-wrap gap-2">
                   <button
                     type="button"
-                    className="rounded-lg bg-teal-700 px-3 py-2 text-sm text-white"
+                    className="btn btn-primary"
                     onClick={async () => {
                       await runAction(
                         () =>
@@ -471,7 +471,7 @@ export function CalendarTab({
                   </button>
                   <button
                     type="button"
-                    className="rounded-lg bg-slate-800 px-3 py-2 text-sm text-white"
+                    className="btn btn-danger"
                     onClick={async () => {
                       const pair = pairedGroupSlots(slots, modal.slot)
                       if (pair.length > 1) {
@@ -493,7 +493,7 @@ export function CalendarTab({
               </>
             ) : null}
 
-            <button type="button" className="mt-4 block text-sm text-slate-500" onClick={() => setModal(null)}>
+            <button type="button" className="btn btn-secondary mt-4" onClick={() => setModal(null)}>
               Kapat
             </button>
           </div>
