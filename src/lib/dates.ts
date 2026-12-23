@@ -57,7 +57,7 @@ export function addMonthsIso(iso: string, months: number): string {
 }
 
 export function minStartDate(today: string = todayIso()): string {
-  return addDaysIso(today, 10)
+  return addDaysIso(today, 11)
 }
 
 export function weekdayIndex(iso: string): number {

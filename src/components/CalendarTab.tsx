@@ -128,7 +128,7 @@ export function CalendarTab({
             setWeekStart(mondayOfWeek(date))
           }}
         >
-          +10g
+          +11g
         </button>
         <button type="button" className="rounded-lg bg-white px-3 py-2 text-sm" onClick={() => setWeekStart(addDaysIso(weekStart, 7))}>
           Sonraki hafta
