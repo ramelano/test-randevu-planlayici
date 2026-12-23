@@ -3,8 +3,10 @@ import { minStartDate } from '../dates'
 import { facultyWiscIvBlocked, findCandidates, rankBookings } from '../recommend'
 import {
   bookingTimes,
+  compatibleTestsForSlot,
   eligiblePsychologists,
   facultyAllows,
+  gulcinEligibleForSecondaryTests,
   slotCompatible,
   slotsForPsychologist,
 } from '../schedule'
@@ -85,6 +87,17 @@ describe('slot compatibility', () => {
   it('limits CPT to Gülçin', () => {
     expect(eligiblePsychologists('CPT')).toEqual(['gulcin'])
     expect(slotCompatible('meryem', '2027-01-04', '09:30', 'CPT')).toBe(false)
+  })
+
+  it('lets the calendar offer WISC-R and Stanford-Binet on compatible secondary slots', () => {
+    expect(compatibleTestsForSlot('gulcin', '2027-01-04', '08:30')).toEqual(
+      expect.arrayContaining(['WISC-R', 'Stanford-Binet', 'AGTE', 'CPT']),
+    )
+    expect(compatibleTestsForSlot('gulcin', '2027-01-04', '11:00')).not.toContain('WISC-R')
+    expect(compatibleTestsForSlot('gulcin', '2027-01-04', '11:00')).toContain('CPT')
+    expect(compatibleTestsForSlot('gulcin', '2027-01-05', '13:15')).toEqual(
+      expect.arrayContaining(['WISC-R', 'Stanford-Binet']),
+    )
   })
 })
 
@@ -312,5 +325,138 @@ describe('recommendation ranking', () => {
       horizonDays: 5,
     })
     expect(ranked[0]?.rationale.length).toBeGreaterThan(20)
+  })
+
+  it('returns WISC-R options across multiple distinct days', () => {
+    const ranked = rankBookings([], {
+      testType: 'WISC-R',
+      startDate: '2027-01-04',
+      doctorRule: 'assistant',
+      psychologistFilter: 'all',
+      today: TODAY,
+    })
+    const dates = [...new Set(ranked.map((item) => item.date))]
+    expect(dates.length).toBeGreaterThan(1)
+    expect(dates).toEqual([...dates].sort())
+  })
+})
+
+describe('secondary WISC-R and Stanford-Binet suggestions', () => {
+  function booked(
+    psychologist: SlotRecord['psychologist'],
+    date: string,
+    time: string,
+    extra: Partial<SlotRecord> = {},
+  ): SlotRecord {
+    return {
+      psychologist,
+      slot_date: date,
+      slot_time: time,
+      status: 'booked',
+      test_type: 'CPT',
+      group_id: null,
+      block_reason: null,
+      note: null,
+      source: 'manual',
+      ...extra,
+    }
+  }
+
+  it('treats 0 or 1 CPT bookings and few occupied slots as low CPT load', () => {
+    expect(gulcinEligibleForSecondaryTests([], '2027-01-04')).toBe(true)
+    expect(
+      gulcinEligibleForSecondaryTests([booked('gulcin', '2027-01-04', '09:30')], '2027-01-04'),
+    ).toBe(true)
+    expect(
+      gulcinEligibleForSecondaryTests(
+        [booked('gulcin', '2027-01-04', '09:30'), booked('gulcin', '2027-01-04', '10:00')],
+        '2027-01-04',
+      ),
+    ).toBe(false)
+  })
+
+  it('ranks the secondary psychologist after the primary pool on the same WISC-R day', () => {
+    const ranked = rankBookings([], {
+      testType: 'WISC-R',
+      startDate: '2027-01-04',
+      doctorRule: 'assistant',
+      psychologistFilter: 'all',
+      today: TODAY,
+    })
+    const monday = ranked.filter((item) => item.date === '2027-01-04')
+    expect(monday.some((item) => item.psychologist === 'gulcin')).toBe(true)
+    const firstSecondary = monday.findIndex((item) => item.psychologist === 'gulcin')
+    const lastPrimary = monday.reduce(
+      (last, item, index) => (item.psychologist === 'gulcin' ? last : index),
+      -1,
+    )
+    expect(firstSecondary).toBeGreaterThan(lastPrimary)
+    expect(monday.filter((item) => item.psychologist === 'gulcin').every((item) => item.secondaryPriority)).toBe(
+      true,
+    )
+    expect(monday[0]?.psychologist).not.toBe('gulcin')
+  })
+
+  it('ranks the secondary psychologist after the primary pool on the same Stanford-Binet day', () => {
+    const ranked = rankBookings([], {
+      testType: 'Stanford-Binet',
+      startDate: '2027-01-04',
+      doctorRule: 'assistant',
+      psychologistFilter: 'all',
+      today: TODAY,
+    })
+    const monday = ranked.filter((item) => item.date === '2027-01-04')
+    expect(monday.some((item) => ['meryem', 'evrim'].includes(item.psychologist))).toBe(true)
+    expect(monday.some((item) => item.psychologist === 'gulcin')).toBe(true)
+    const firstSecondary = monday.findIndex((item) => item.psychologist === 'gulcin')
+    const lastPrimary = monday.reduce(
+      (last, item, index) => (item.psychologist === 'gulcin' ? last : index),
+      -1,
+    )
+    expect(firstSecondary).toBeGreaterThan(lastPrimary)
+  })
+
+  it('does not suggest WISC-R or Stanford-Binet on a heavy CPT day', () => {
+    const slots = [
+      booked('gulcin', '2027-01-04', '09:30'),
+      booked('gulcin', '2027-01-04', '10:00'),
+    ]
+    const wisc = findCandidates(slots, {
+      testType: 'WISC-R',
+      startDate: '2027-01-04',
+      doctorRule: 'assistant',
+      psychologistFilter: 'all',
+      today: TODAY,
+      horizonDays: 0,
+    })
+    const stanford = findCandidates(slots, {
+      testType: 'Stanford-Binet',
+      startDate: '2027-01-04',
+      doctorRule: 'assistant',
+      psychologistFilter: 'all',
+      today: TODAY,
+      horizonDays: 0,
+    })
+    expect(wisc.some((item) => item.psychologist === 'gulcin')).toBe(false)
+    expect(stanford.some((item) => item.psychologist === 'gulcin')).toBe(false)
+    expect(wisc.some((item) => item.psychologist === 'meryem')).toBe(true)
+    expect(stanford.some((item) => item.psychologist === 'evrim')).toBe(true)
+  })
+
+  it('still offers standalone CPT on a heavy CPT day', () => {
+    const slots = [
+      booked('gulcin', '2027-01-04', '09:30'),
+      booked('gulcin', '2027-01-04', '10:00'),
+    ]
+    const found = findCandidates(slots, {
+      testType: 'CPT',
+      startDate: '2027-01-04',
+      doctorRule: 'assistant',
+      psychologistFilter: 'all',
+      today: TODAY,
+      horizonDays: 0,
+    })
+    expect(found.length).toBeGreaterThan(0)
+    expect(found.every((item) => item.psychologist === 'gulcin')).toBe(true)
   })
 })

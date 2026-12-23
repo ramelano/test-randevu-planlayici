@@ -7,8 +7,13 @@ import {
   minStartDate,
   todayIso,
 } from '../lib/dates'
-import { facultyWiscIvBlocked, formatComboLabel, rankBookings } from '../lib/recommend'
-import { comboGapBadge } from '../lib/schedule'
+import {
+  facultyWiscIvBlocked,
+  formatComboLabel,
+  groupRecommendationsByDate,
+  rankBookings,
+} from '../lib/recommend'
+import { comboGapBadge, SECONDARY_PRIORITY_BADGE } from '../lib/schedule'
 import type { DoctorRule, PsychologistId, RankedBooking, SlotRecord, TestType, UploadRecord } from '../lib/types'
 import { COMBO_TEST_TYPE, DOCTOR_RULES, PSYCHOLOGIST_LABELS, PSYCHOLOGISTS, TEST_DURATIONS, TEST_TYPES } from '../lib/types'
 import { FairnessBar } from './FairnessBar'
@@ -41,6 +46,7 @@ export function FindTab({
   const [doctorRule, setDoctorRule] = useState<DoctorRule>('assistant')
   const [filter, setFilter] = useState<PsychologistId | 'all'>('all')
   const [busyKey, setBusyKey] = useState('')
+  const [notes, setNotes] = useState<Record<string, string>>({})
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
 
@@ -56,8 +62,7 @@ export function FindTab({
     [slots, testType, startDate, doctorRule, filter, today],
   )
 
-  const recommendation = ranked[0]
-  const alternatives = ranked.slice(1, 11)
+  const dayGroups = useMemo(() => groupRecommendationsByDate(ranked), [ranked])
   const wiscBlocked = facultyWiscIvBlocked(testType, doctorRule)
 
   function bookingKey(item: RankedBooking): string {
@@ -73,12 +78,14 @@ export function FindTab({
     setMessage('')
     setError('')
     try {
+      const note = notes[key] ?? ''
       if (item.combo) {
         await bookComboSlots({
           wiscPsychologist: item.combo.wiscPsychologist,
           date: item.date,
           wiscTime: item.combo.wiscTime,
           cptTime: item.combo.cptTime,
+          note,
         })
       } else {
         await bookSlots({
@@ -86,9 +93,15 @@ export function FindTab({
           date: item.date,
           times: item.times,
           testType,
+          note,
         })
       }
       await onChanged()
+      setNotes((current) => {
+        const next = { ...current }
+        delete next[key]
+        return next
+      })
       setMessage('Randevu verildi olarak işaretlendi.')
     } catch (caught) {
       setError(formatErrorMessage(caught, 'Kayıt sırasında hata oluştu. Slot dolu olabilir.'))
@@ -170,10 +183,13 @@ export function FindTab({
           ))}
         </div>
         <p className="mt-3 text-xs text-slate-500">
-          Varsayılan en erken tarih {formatTurkishDate(minimum)}. Seçilen tarihten itibaren uyumlu slotlar listelenir.{' '}
+          Varsayılan en erken tarih {formatTurkishDate(minimum)}. Seçilen tarihten itibaren uyumlu slotlar gün gün listelenir.{' '}
           {DOCTOR_RULE_HELP[doctorRule]}
           {testType === COMBO_TEST_TYPE
-            ? ' WISC-R Meryem, Kübra veya Evrim’e; CPT aynı gün Gülçin’e yazılır. Gülçin’e WISC-R verilmez.'
+            ? ' WISC-R her zaman CPT’den önce gelir. Öncelik Meryem, Kübra ve Evrim’dedir; Gülçin yalnızca CPT yoğunluğu düşük günlerde ikincil seçenek olarak yazılır.'
+            : ''}
+          {testType === 'WISC-R' || testType === 'Stanford-Binet'
+            ? ' Öncelik diğer psikologlardadır; Gülçin yalnızca CPT yoğunluğu düşük günlerde ikincil seçenek olarak önerilir.'
             : ''}
         </p>
       </section>
@@ -189,80 +205,81 @@ export function FindTab({
       {message ? <p className="text-sm text-teal-800">{message}</p> : null}
       {error ? <p className="text-sm text-rose-700">{error}</p> : null}
 
-      {recommendation && !wiscBlocked ? (
-        <article className="rounded-2xl border-2 border-teal-600 bg-white p-5 shadow-sm">
-          <p className="text-xs font-semibold uppercase tracking-wide text-teal-700">1. Öneri</p>
-          <h2 className="mt-1 text-xl font-semibold">
-            {recommendation.combo
-              ? 'WISC-R + CPT'
-              : PSYCHOLOGIST_LABELS[recommendation.psychologist]}
-          </h2>
-          <p className="mt-1 text-lg">{formatTurkishDate(recommendation.date)}</p>
-          <p className="text-lg font-medium">
-            {recommendation.combo ? formatComboLabel(recommendation) : recommendation.times.join(' + ')}
-          </p>
-          {recommendation.combo ? (
-            <p className="mt-2">
-              <span className="rounded-full bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-800">
-                {comboGapBadge(recommendation.combo.gapMinutes)}
-              </span>
-            </p>
-          ) : null}
-          <p className="mt-2 text-sm text-slate-600">{recommendation.rationale}</p>
-          <button
-            type="button"
-            disabled={busyKey !== ''}
-            onClick={() => markGiven(recommendation)}
-            className="btn btn-primary mt-4"
-          >
-            Verildi İşaretle
-          </button>
-        </article>
-      ) : !wiscBlocked ? (
+      {!wiscBlocked && dayGroups.length === 0 ? (
         <p className="rounded-xl bg-white p-4 text-sm text-slate-600">Uygun boş slot bulunamadı.</p>
       ) : null}
 
-      {alternatives.length > 0 && !wiscBlocked ? (
-        <section>
-          <h3 className="mb-2 font-medium">Sonraki Alternatifler</h3>
-          <ul className="space-y-2">
-            {alternatives.map((item) => {
-              const key = bookingKey(item)
-              return (
-                <li
-                  key={key}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3"
-                >
-                  <div>
-                    <p className="font-medium">
-                      {item.combo ? 'WISC-R + CPT' : PSYCHOLOGIST_LABELS[item.psychologist]}
-                    </p>
-                    <p className="text-sm text-slate-600">
-                      {formatTurkishDate(item.date)} ·{' '}
-                      {item.combo ? formatComboLabel(item) : item.times.join(' + ')}
-                    </p>
-                    {item.combo ? (
-                      <p className="mt-1">
-                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
-                          {comboGapBadge(item.combo.gapMinutes)}
-                        </span>
-                      </p>
-                    ) : null}
-                  </div>
-                  <button
-                    type="button"
-                    disabled={busyKey !== ''}
-                    onClick={() => markGiven(item)}
-                    className="btn btn-primary px-3 py-1.5"
-                  >
-                    Verildi
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        </section>
-      ) : null}
+      {!wiscBlocked
+        ? dayGroups.map((group, groupIndex) => (
+            <section key={group.date} className="rounded-2xl border border-slate-200 bg-white p-4">
+              <h2 className="text-lg font-semibold text-slate-900">{formatTurkishDate(group.date)}</h2>
+              <p className="mt-1 text-xs text-slate-500">{group.items.length} öneri</p>
+              <ul className="mt-3 space-y-3">
+                {group.items.map((item, itemIndex) => {
+                  const key = bookingKey(item)
+                  const isTop = groupIndex === 0 && itemIndex === 0
+                  return (
+                    <li
+                      key={key}
+                      className={`rounded-xl border px-4 py-3 ${
+                        isTop ? 'border-2 border-teal-600 bg-teal-50/40' : 'border-slate-200 bg-slate-50'
+                      }`}
+                    >
+                      {isTop ? (
+                        <p className="text-xs font-semibold uppercase tracking-wide text-teal-700">1. Öneri</p>
+                      ) : null}
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <p className="font-medium">
+                            {item.combo ? 'WISC-R + CPT' : PSYCHOLOGIST_LABELS[item.psychologist]}
+                          </p>
+                          <p className="text-sm text-slate-700">
+                            {item.combo ? formatComboLabel(item) : item.times.join(' + ')}
+                          </p>
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            {item.combo ? (
+                              <span className="rounded-full bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-800">
+                                {comboGapBadge(item.combo.gapMinutes)}
+                              </span>
+                            ) : null}
+                            {item.secondaryPriority ? (
+                              <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900">
+                                {SECONDARY_PRIORITY_BADGE}
+                              </span>
+                            ) : null}
+                          </div>
+                          {item.rationale ? (
+                            <p className="mt-2 text-sm text-slate-600">{item.rationale}</p>
+                          ) : null}
+                        </div>
+                      </div>
+                      <label className="mt-3 block text-sm">
+                        <span className="mb-1 block text-slate-600">Açıklama (isteğe bağlı)</span>
+                        <input
+                          value={notes[key] ?? ''}
+                          maxLength={200}
+                          onChange={(event) =>
+                            setNotes((current) => ({ ...current, [key]: event.target.value }))
+                          }
+                          placeholder="Açıklama ekleyin..."
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={busyKey !== ''}
+                        onClick={() => markGiven(item)}
+                        className="btn btn-primary mt-3"
+                      >
+                        Verildi İşaretle
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            </section>
+          ))
+        : null}
     </div>
   )
 }

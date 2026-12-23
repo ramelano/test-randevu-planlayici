@@ -79,10 +79,12 @@ export async function bookComboSlots(params: {
   date: string
   wiscTime: string
   cptTime: string
+  note?: string | null
 }): Promise<void> {
   const rows = comboBookingRows({
     ...params,
     groupId: crypto.randomUUID(),
+    note: normalizeSlotNote(params.note),
   })
   const { error } = await supabase.from('trp_slots').insert(rows)
   if (error) throw error
