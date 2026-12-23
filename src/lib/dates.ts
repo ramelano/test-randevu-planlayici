@@ -91,6 +91,28 @@ export function formatTurkishShort(iso: string): string {
   return `${pad2(date.getDate())}.${pad2(date.getMonth() + 1)}.${date.getFullYear()}`
 }
 
+export function formatTurkishWeekday(iso: string): string {
+  return DAYS_TR[parseIsoDate(iso).getDay()] ?? ''
+}
+
+export function formatTurkishDayMonth(iso: string): string {
+  const date = parseIsoDate(iso)
+  return `${date.getDate()} ${MONTHS_TR[date.getMonth()]}`
+}
+
+export function formatTurkishWeekRange(weekStart: string): string {
+  const weekEnd = addDaysIso(weekStart, 4)
+  const start = parseIsoDate(weekStart)
+  const end = parseIsoDate(weekEnd)
+  if (start.getMonth() === end.getMonth() && start.getFullYear() === end.getFullYear()) {
+    return `${start.getDate()}–${end.getDate()} ${MONTHS_TR[start.getMonth()]} ${start.getFullYear()}`
+  }
+  if (start.getFullYear() === end.getFullYear()) {
+    return `${start.getDate()} ${MONTHS_TR[start.getMonth()]} – ${end.getDate()} ${MONTHS_TR[end.getMonth()]} ${start.getFullYear()}`
+  }
+  return `${start.getDate()} ${MONTHS_TR[start.getMonth()]} ${start.getFullYear()} – ${end.getDate()} ${MONTHS_TR[end.getMonth()]} ${end.getFullYear()}`
+}
+
 export function mondayOfWeek(iso: string): string {
   const date = parseIsoDate(iso)
   const day = date.getDay()
