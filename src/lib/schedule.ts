@@ -210,6 +210,44 @@ export function compatibleTestsForSlot(
   return tests.filter((test) => slotCompatible(psychologist, date, time, test))
 }
 
+export type EligibleSlotTest = {
+  testType: SlotTestType
+  slotCount: number
+  times: string[]
+}
+
+export function eligibleTestsForSlot(
+  occupancy: Map<string, SlotRecord>,
+  psychologist: PsychologistId,
+  date: string,
+  time: string,
+): EligibleSlotTest[] {
+  if (!slotsForPsychologist(psychologist, date).includes(time)) return []
+  if (!isFree(occupancy, psychologist, date, time)) return []
+
+  const eligible: EligibleSlotTest[] = []
+  for (const testType of SLOT_TEST_TYPES) {
+    const times = bookingTimes(psychologist, date, time, testType)
+    if (!times) continue
+    if (!times.every((slotTime) => isFree(occupancy, psychologist, date, slotTime))) continue
+    eligible.push({
+      testType,
+      slotCount: times.length,
+      times,
+    })
+  }
+  return eligible
+}
+
+export function eligibleTestLabel(test: EligibleSlotTest): string {
+  return test.slotCount > 1 ? `${test.testType} (${test.slotCount} slot)` : test.testType
+}
+
+export function eligibleTestsSummary(time: string, tests: EligibleSlotTest[]): string {
+  if (tests.length === 0) return `${time} Boş. Verilebilecek test yok.`
+  return `${time} Boş. Verilebilecek testler: ${tests.map(eligibleTestLabel).join(', ')}`
+}
+
 export function timeToMinutes(time: string): number {
   const [hour, minute] = time.split(':').map(Number)
   return (hour ?? 0) * 60 + (minute ?? 0)
