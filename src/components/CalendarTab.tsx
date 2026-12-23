@@ -1,15 +1,31 @@
 import { useMemo, useState } from 'react'
 import { blockSlots, bookSlots, cancelBooking, clearSlot, updateSlotDetails } from '../lib/api'
+import {
+  pairedSlotRole,
+  recurringClosedLabel,
+  recurringHalfDayNote,
+  slotMatchesFilter,
+  summarizeVisibleWeek,
+  type CalendarSlotFilter,
+} from '../lib/calendarView'
 import { formatErrorMessage } from '../lib/errors'
 import {
   addDaysIso,
-  formatTurkishDate,
+  formatTurkishDayMonth,
   formatTurkishShort,
+  formatTurkishWeekRange,
+  formatTurkishWeekday,
   isWeekend,
   minStartDate,
   mondayOfWeek,
   todayIso,
 } from '../lib/dates'
+import {
+  FAIRNESS_TEST_TYPE_LABELS,
+  FAIRNESS_TEST_TYPES,
+  fairnessTestType,
+  nonZeroFairnessTypes,
+} from '../lib/fairness'
 import {
   bookingTimes,
   buildOccupancy,
@@ -20,7 +36,9 @@ import {
   slotsForPsychologist,
 } from '../lib/schedule'
 import type { PsychologistId, SlotRecord, StoredTestType, TestType } from '../lib/types'
-import { PSYCHOLOGIST_LABELS, PSYCHOLOGISTS } from '../lib/types'
+import { PSYCHOLOGIST_LABELS, PSYCHOLOGIST_SHORT } from '../lib/types'
+
+const CALENDAR_ORDER: PsychologistId[] = ['meryem', 'kubra', 'evrim', 'gulcin']
 
 const EDITABLE_TEST_TYPES: StoredTestType[] = [
   'WISC-R',
@@ -29,6 +47,13 @@ const EDITABLE_TEST_TYPES: StoredTestType[] = [
   'CPT',
   'WISC-IV',
   'OTHER',
+]
+
+const FILTERS: Array<[CalendarSlotFilter, string]> = [
+  ['all', 'Tümü'],
+  ['free', 'Sadece Boş'],
+  ['booked', 'Sadece Dolu'],
+  ['blocked', 'Kapalı'],
 ]
 
 type ModalState =
@@ -42,10 +67,36 @@ function slotNote(record: SlotRecord | undefined): string | null {
   return note ? note : null
 }
 
+function bookedSlotClass(record: SlotRecord): string {
+  switch (fairnessTestType(record.test_type)) {
+    case 'WISC-R':
+      return 'slot-wiscr'
+    case 'Stanford-Binet':
+      return 'slot-stanford'
+    case 'AGTE':
+      return 'slot-agte'
+    case 'CPT':
+      return 'slot-cpt'
+    case 'WISC-IV':
+      return 'slot-wisciv'
+    default:
+      return 'slot-other'
+  }
+}
+
 function NoteTooltip({ note }: { note: string }) {
   return (
-    <span className="pointer-events-none absolute left-0 top-full z-30 mt-1 hidden max-w-xs whitespace-normal break-words rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs text-white shadow-lg group-hover:block">
+    <span className="pointer-events-none absolute left-0 top-full z-50 mt-1 hidden max-w-xs whitespace-normal break-words rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs text-white shadow-lg group-hover:block group-focus-visible:block">
       {note}
+    </span>
+  )
+}
+
+function TestTypeBadge({ testType }: { testType: SlotRecord['test_type'] }) {
+  const type = fairnessTestType(testType)
+  return (
+    <span className="rounded-full bg-white/80 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide">
+      {FAIRNESS_TEST_TYPE_LABELS[type]}
     </span>
   )
 }
@@ -60,6 +111,7 @@ export function CalendarTab({
   const today = todayIso()
   const [weekStart, setWeekStart] = useState(mondayOfWeek(today))
   const [psychologist, setPsychologist] = useState<PsychologistId | 'all'>('all')
+  const [filter, setFilter] = useState<CalendarSlotFilter>('all')
   const [modal, setModal] = useState<ModalState>(null)
   const [reason, setReason] = useState('İZİN')
   const [scope, setScope] = useState<'slot' | 'morning' | 'afternoon' | 'day'>('slot')
@@ -71,7 +123,12 @@ export function CalendarTab({
   const [error, setError] = useState('')
   const occupancy = useMemo(() => buildOccupancy(slots), [slots])
   const days = [0, 1, 2, 3, 4].map((offset) => addDaysIso(weekStart, offset))
-  const visible = psychologist === 'all' ? PSYCHOLOGISTS : [psychologist]
+  const visible = psychologist === 'all' ? CALENDAR_ORDER : [psychologist]
+  const summary = useMemo(
+    () => summarizeVisibleWeek(occupancy, visible, days),
+    [occupancy, visible, days],
+  )
+  const summaryTypes = nonZeroFairnessTypes(summary.byType)
 
   async function refresh(text: string) {
     await onChanged()
@@ -112,47 +169,101 @@ export function CalendarTab({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="btn btn-secondary" onClick={() => setWeekStart(addDaysIso(weekStart, -7))}>
-          Önceki hafta
-        </button>
-        <button type="button" className="btn btn-secondary" onClick={() => setWeekStart(mondayOfWeek(today))}>
-          Bugün
-        </button>
-        <button
-          type="button"
-          className="btn btn-secondary"
-          onClick={() => {
-            let date = minStartDate(today)
-            while (isWeekend(date)) date = addDaysIso(date, 1)
-            setWeekStart(mondayOfWeek(date))
-          }}
-        >
-          +11g
-        </button>
-        <button type="button" className="btn btn-secondary" onClick={() => setWeekStart(addDaysIso(weekStart, 7))}>
-          Sonraki hafta
-        </button>
-        <div className="ml-auto flex flex-wrap gap-2">
+      <section className="rounded-2xl border border-slate-200 bg-white p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className="btn btn-secondary" onClick={() => setWeekStart(addDaysIso(weekStart, -7))}>
+            Önceki Hafta
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={() => setWeekStart(mondayOfWeek(today))}>
+            Bugün
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={() => setWeekStart(addDaysIso(weekStart, 7))}>
+            Sonraki Hafta
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              let date = minStartDate(today)
+              while (isWeekend(date)) date = addDaysIso(date, 1)
+              setWeekStart(mondayOfWeek(date))
+            }}
+          >
+            +11g
+          </button>
+          <p className="ml-auto text-sm font-semibold text-slate-800">{formatTurkishWeekRange(weekStart)}</p>
+        </div>
+
+        <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Psikolog seçimi">
           <button
             type="button"
             onClick={() => setPsychologist('all')}
             className={`btn-toggle ${psychologist === 'all' ? 'btn-toggle-active' : ''}`}
           >
-            Karşılaştır
+            Tümü
           </button>
-          {PSYCHOLOGISTS.map((id) => (
+          {CALENDAR_ORDER.map((id) => (
             <button
               key={id}
               type="button"
               onClick={() => setPsychologist(id)}
               className={`btn-toggle ${psychologist === id ? 'btn-toggle-active' : ''}`}
             >
-              {PSYCHOLOGIST_LABELS[id]}
+              {PSYCHOLOGIST_SHORT[id]}
             </button>
           ))}
         </div>
-      </div>
+
+        <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Takvim filtresi">
+          {FILTERS.map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setFilter(value)}
+              className={`btn-toggle ${filter === value ? 'btn-toggle-dark-active' : ''}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="rounded-full bg-sky-100 px-2.5 py-1 font-semibold text-sky-950">Dolu slot {summary.booked}</span>
+          <span className="rounded-full bg-emerald-100 px-2.5 py-1 font-semibold text-emerald-950">Boş slot {summary.free}</span>
+          <span className="rounded-full bg-amber-100 px-2.5 py-1 font-semibold text-amber-950">Kapalı slot {summary.blocked}</span>
+          {summary.closedDays > 0 ? (
+            <span className="rounded-full bg-slate-200 px-2.5 py-1 font-semibold text-slate-800">
+              Kapalı gün {summary.closedDays}
+            </span>
+          ) : null}
+        </div>
+        {summaryTypes.length > 0 ? (
+          <ul className="mt-2 flex flex-wrap gap-2">
+            {summaryTypes.map((type) => (
+              <li
+                key={type}
+                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-800"
+              >
+                <span>{FAIRNESS_TEST_TYPE_LABELS[type]}</span>
+                <span className="tabular-nums">{summary.byType[type]}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-2 text-xs text-slate-500">Bu haftada kayıtlı test yok.</p>
+        )}
+        <ul className="mt-3 flex flex-wrap gap-2 text-[11px] font-semibold">
+          {FAIRNESS_TEST_TYPES.map((type) => (
+            <li key={type} className={`rounded-md border px-2 py-0.5 ${legendClass(type)}`}>
+              {FAIRNESS_TEST_TYPE_LABELS[type]}
+            </li>
+          ))}
+          <li className="rounded-md border border-emerald-500 bg-emerald-100 px-2 py-0.5 text-emerald-950">Boş</li>
+          <li className="rounded-md border border-amber-500 bg-amber-100 px-2 py-0.5 text-amber-950">Kapalı</li>
+        </ul>
+      </section>
 
       {message ? <p className="text-sm text-teal-800">{message}</p> : null}
       {error ? <p className="text-sm text-rose-700">{error}</p> : null}
@@ -160,52 +271,80 @@ export function CalendarTab({
       <div className="space-y-6">
         {visible.map((id) => (
           <section key={id} className="rounded-2xl border border-slate-200 bg-white p-4">
-            <h3 className="mb-3 font-medium">{PSYCHOLOGIST_LABELS[id]}</h3>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-5">
+            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="font-medium text-slate-900">{PSYCHOLOGIST_LABELS[id]}</h3>
+              <p className="text-xs text-slate-500">{formatTurkishWeekRange(weekStart)}</p>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
               {days.map((date) => {
                 const daySlots = slotsForPsychologist(id, date)
+                const closedLabel = recurringClosedLabel(id, date)
+                const halfDayNote = recurringHalfDayNote(id, date)
+                const dayRecords = daySlots.map((time) => occupancy.get(occupancyKey(id, date, time)))
+                const visibleSlots = daySlots.filter((time) =>
+                  slotMatchesFilter(occupancy.get(occupancyKey(id, date, time)), filter),
+                )
+                const isToday = date === today
+
                 return (
-                  <div key={date} className="rounded-xl bg-slate-50 p-2">
-                    <p className="mb-2 text-xs font-medium text-slate-600">{formatTurkishDate(date)}</p>
+                  <div
+                    key={date}
+                    className={`overflow-visible rounded-xl p-2 ${isToday ? 'bg-teal-50 ring-1 ring-teal-200' : 'bg-slate-50'}`}
+                  >
+                    <p className="text-xs font-semibold text-slate-800">{formatTurkishWeekday(date)}</p>
+                    <p className="mb-2 text-[11px] text-slate-500">{formatTurkishDayMonth(date)}</p>
+                    {halfDayNote ? <p className="mb-2 text-[11px] font-medium text-amber-800">{halfDayNote}</p> : null}
                     {daySlots.length === 0 ? (
-                      <p className="text-xs text-slate-400">Kapalı</p>
+                      <p className="rounded-md border border-slate-200 bg-white px-2 py-3 text-center text-xs font-medium text-slate-500">
+                        {closedLabel}
+                      </p>
+                    ) : visibleSlots.length === 0 ? (
+                      <p className="text-xs text-slate-400">—</p>
                     ) : (
-                      <div className="space-y-1">
-                        {daySlots.map((time) => {
+                      <div className="flex flex-col">
+                        {visibleSlots.map((time, slotIndex) => {
                           const record = occupancy.get(occupancyKey(id, date, time))
                           const note = slotNote(record)
+                          const pairRole = pairedSlotRole(record, dayRecords)
                           const color = !record
                             ? 'slot-free'
                             : record.status === 'booked'
-                              ? 'slot-booked'
+                              ? bookedSlotClass(record)
                               : 'slot-blocked'
-                          const bookedLabel = record?.test_type ? `${record.test_type} · Dolu` : 'Dolu'
+                          const pairClass =
+                            pairRole === 'start' ? 'slot-pair-start' : pairRole === 'continue' ? 'slot-pair-continue' : ''
                           return (
                             <button
                               key={time}
                               type="button"
-                              title={note ?? undefined}
                               onClick={() => {
                                 if (!record) openFree(id, date, time)
                                 else if (record.status === 'booked') openBooked(record)
                                 else openBlocked(record)
                               }}
-                              className={`group slot-btn ${color}`}
+                              className={`group slot-btn ${color} ${pairClass} ${slotIndex === 0 || pairRole === 'continue' ? '' : 'mt-1'}`}
                             >
-                              <span className="font-medium">{time}</span>
+                              <span className="flex items-center justify-between gap-1">
+                                <span className="font-medium">{time}</span>
+                                {record?.status === 'booked' ? <TestTypeBadge testType={record.test_type} /> : null}
+                              </span>
                               {record?.status === 'booked' ? (
-                                <span className="ml-1">
-                                  {bookedLabel}
-                                  {note ? <span className="ml-1 text-sky-700">· Not</span> : null}
+                                <span className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] font-medium">
+                                  <span>Dolu</span>
+                                  {pairRole ? <span className="rounded bg-white/70 px-1">Eş slot</span> : null}
+                                  {note ? <span>· Not</span> : null}
                                 </span>
                               ) : null}
                               {record?.status === 'blocked' ? (
-                                <span className="ml-1">
+                                <span className="mt-0.5 block text-[11px] font-medium">
                                   {record.block_reason ?? 'Kapalı'}
-                                  {note ? <span className="ml-1 text-amber-800">· Not</span> : null}
+                                  {note ? <span className="ml-1">· Not</span> : null}
                                 </span>
                               ) : null}
-                              {!record ? <span className="ml-1">Boş</span> : null}
+                              {!record ? <span className="mt-0.5 block text-[11px] font-medium">Boş</span> : null}
+                              {note ? (
+                                <span className="mt-0.5 block truncate text-[11px] font-normal opacity-80">{note}</span>
+                              ) : null}
                               {note ? <NoteTooltip note={note} /> : null}
                             </button>
                           )
@@ -221,7 +360,7 @@ export function CalendarTab({
       </div>
 
       {modal ? (
-        <div className="fixed inset-0 z-20 flex items-center justify-center bg-slate-900/40 p-4">
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/40 p-4">
           <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-lg">
             {modal.kind === 'free' ? (
               <>
@@ -367,7 +506,7 @@ export function CalendarTab({
                   >
                     {EDITABLE_TEST_TYPES.map((testType) => (
                       <option key={testType} value={testType}>
-                        {testType}
+                        {testType === 'OTHER' ? 'Diğer' : testType}
                       </option>
                     ))}
                   </select>
@@ -493,12 +632,31 @@ export function CalendarTab({
               </>
             ) : null}
 
-            <button type="button" className="btn btn-secondary mt-4" onClick={() => setModal(null)}>
-              Kapat
-            </button>
+            <div className="mt-5 border-t border-slate-100 pt-4">
+              <button type="button" className="btn btn-secondary" onClick={() => setModal(null)}>
+                Kapat
+              </button>
+            </div>
           </div>
         </div>
       ) : null}
     </div>
   )
+}
+
+function legendClass(type: (typeof FAIRNESS_TEST_TYPES)[number]): string {
+  switch (type) {
+    case 'WISC-R':
+      return 'border-indigo-500 bg-indigo-100 text-indigo-950'
+    case 'Stanford-Binet':
+      return 'border-fuchsia-500 bg-fuchsia-100 text-fuchsia-950'
+    case 'AGTE':
+      return 'border-cyan-600 bg-cyan-100 text-cyan-950'
+    case 'CPT':
+      return 'border-orange-500 bg-orange-100 text-orange-950'
+    case 'WISC-IV':
+      return 'border-blue-600 bg-blue-100 text-blue-950'
+    default:
+      return 'border-slate-500 bg-slate-200 text-slate-950'
+  }
 }
